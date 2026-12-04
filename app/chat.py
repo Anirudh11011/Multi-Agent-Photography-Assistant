@@ -38,6 +38,12 @@ SOURCE_STEP = {
     "smalltalk": "nothing — no question asked",
 }
 
+IMAGE_INTENT_LABEL = {
+    "ask": "ask — a question about your photo",
+    "edit": "edit — change your photo",
+    "other": "other — not about your photo, answered from the usual sources",
+}
+
 
 def feedback_controls(turn: dict, index: int) -> None:
     """Thumbs up/down — stored with the transcript and sent to LangSmith."""
@@ -137,9 +143,14 @@ def _step_body(node: str, payload: dict, source: str, status) -> str:
         )
         return (f"**Verdict:** {payload.get('verdict', '')}\n\n"
                 f"**Approved:** {ok}")
+    if node == "image_summarizer":
+        status.update(label=ui.step_status_label(node))
+        return (payload.get("image_summary")
+                or "_No summary written; routing relies on the conversation._")
     if node == "image_router":
         status.update(label=ui.step_status_label(node))
-        return f"**Request:** {payload.get('image_intent', '')}"
+        intent = payload.get("image_intent", "")
+        return f"**Request:** {IMAGE_INTENT_LABEL.get(intent, intent)}"
     if node == "image_analyst":
         status.update(label=ui.step_status_label(node))
         return payload.get("edit_plan") or payload.get("final_response") or ""
@@ -188,10 +199,13 @@ def answer_turn(chat: dict, prompt: str, attachments, shown_cameras: list,
         state = initial_state(prompt, format_history(chat["history"]), attached_context,
                               image_url=image_url, image_exif=image_exif, mode=mode,
                               edit_dir=work.get("edit_dir", ""),
-                              edit_source_id=before_id)
+                              edit_source_id=before_id,
+                              image_summary=image.get("summary", "") if image else "",
+                              previous_intent=image.get("last_intent", "") if image else "")
         stages = state["stages"]
 
         steps, answer, source, kind, edited_id, plan = [], "", "", "", "", ""
+        intent = ""
         badge_box = st.container()
         trace_box = st.container()
         turn_index = turn_count(chat)
@@ -215,6 +229,13 @@ def answer_turn(chat: dict, prompt: str, attachments, shown_cameras: list,
                         source = payload.get("source", "")
                     elif node == "image_editor":
                         edited_id = payload.get("edited_image_id", "")
+                    elif node == "image_summarizer" and payload.get("image_summary"):
+                        # Kept on this conversation's photo: later turns skip the
+                        # summarizer and the router uses it to recognise the photo.
+                        image["summary"] = payload["image_summary"]
+                    elif node == "image_router":
+                        intent = payload.get("image_intent", "")
+                        image["last_intent"] = intent    # the next turn's router reads it
                     steps.append((node, _step_body(node, payload, source, status)))
                     if payload.get("final_response"):
                         answer = payload["final_response"]
@@ -244,7 +265,8 @@ def answer_turn(chat: dict, prompt: str, attachments, shown_cameras: list,
         question=prompt,
         answer=answer,
         source=source,
-        model=VISION_MODEL if image else MODEL_NAME,
+        # A photo turn routed "other" is answered by the text models, not vision.
+        model=VISION_MODEL if image and intent != "other" else MODEL_NAME,
         elapsed_seconds=elapsed,
         steps=steps,
         environment=environment,
@@ -254,6 +276,8 @@ def answer_turn(chat: dict, prompt: str, attachments, shown_cameras: list,
         # The image's name only: the photo itself is never written to the store.
         meta={"attached_files": [f.name for f in (attachments or [])],
               "image": image["name"] if image else None,
+              "image_intent": intent or None,
+              "image_summary": (image.get("summary") or None) if image else None,
               "stages": stages, "temperature": TEMPERATURE,
               "prompt_version": P.PROMPT_VERSION, "request_kind": kind,
               "edit_mode": mode or None, "edit_plan": plan or None},

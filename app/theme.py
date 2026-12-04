@@ -39,7 +39,8 @@ BOT_AVATAR = ":material/photo_camera:"
 
 STEP_LABELS = {
     "image_agent":        ("Image",     "Looked at your photo"),
-    "image_router":       ("Intake",    "Asking about the photo, or editing it?"),
+    "image_summarizer":   ("Photo",     "Noted what's in your photo"),
+    "image_router":       ("Intake",    "About the photo, an edit, or something else?"),
     "image_analyst":      ("Analysis",  "Studied the photo and planned the edits"),
     "image_editor":       ("Editing",   "Applied the edits with the editing tools"),
     "triage":             ("Intake",    "Worked out what you're asking"),

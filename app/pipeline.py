@@ -13,13 +13,21 @@ falls through to the next source:
           ↓ rejected
     "I don't have relevant information"
 
-A conversation with a photo attached skips the ladder entirely. The router
-decides whether the user is asking about the photo or wants it edited:
+A conversation with a photo attached starts at the image branch. The first turn
+with a new photo writes a two-line summary of it, kept on the conversation for
+every later turn. The router then decides whether the message is about the photo
+at all:
 
-    image_router ─ask→  image_agent (vision model answers about the photo) → validate
-                 └edit→ image_analyst (Agent 1, vision: writes the edit plan)
-                           → image_editor (Agent 2: calls the MCP editing tools)
-                           → validate
+    [image_summarizer, first turn only] → image_router
+        ─ask→   image_agent (vision model answers about the photo) → validate
+        ─edit→  image_analyst (Agent 1, vision: writes the edit plan)
+                  → image_editor (Agent 2: calls the MCP editing tools)
+                  → validate
+        ─other→ triage → the ladder above (scope check, graded sources, validate)
+
+"other" is a message not about the photo ("how do I shoot mountains in the
+rain?"). It leaves the image branch and gets the same guardrails as a turn with
+no photo; the photo stays attached for the next turn that is about it.
 
 The Auto-improve button enters the edit branch directly (mode "auto_edit"), and
 the analyst then decides every edit itself.
@@ -57,6 +65,7 @@ class AgentState(TypedDict):
     attached_context: str
     image_url: str       # data: URL of the attached photo; "" when there is none
     image_exif: str      # shooting settings read from the photo's EXIF, or ""
+    image_summary: str   # two-line note of what the photo shows; "" until written
     context: str
     source: str          # "attached" | "retrieved" | "web" | "image" | "none"
     stages: list         # sources still to try, in order
@@ -72,7 +81,8 @@ class AgentState(TypedDict):
     mode: str             # "" (typed message) | "auto_edit" (Auto-improve button)
     edit_dir: str
     edit_source_id: str
-    image_intent: str     # "ask" | "edit", set by image_router
+    image_intent: str     # "ask" | "edit" | "other", set by image_router
+    previous_intent: str  # image_intent of the previous turn; "" on the first
     edit_plan: str        # Agent 1's plan, handed to Agent 2
     edited_image_id: str  # the result; "" when nothing was changed
     edit_log: list        # Agent 2's tool calls, for the trace
@@ -80,16 +90,17 @@ class AgentState(TypedDict):
 
 def initial_state(user_input: str, history: str, attached_context: str,
                   image_url: str = "", image_exif: str = "", *, mode: str = "",
-                  edit_dir: str = "", edit_source_id: str = "") -> AgentState:
+                  edit_dir: str = "", edit_source_id: str = "",
+                  image_summary: str = "", previous_intent: str = "") -> AgentState:
     """A fresh state for one turn, with the ladder this turn will climb."""
     # The ladder: attached files first (when present), then archive, then web.
-    # An image turn never climbs it; the stages are kept for the trace metadata.
-    stages = (["image"] if image_url else
-              (["attached"] if attached_context else []) + ["retrieved", "web"])
+    # It is built on photo turns too: a message the router marks "other" climbs it.
+    stages = (["attached"] if attached_context else []) + ["retrieved", "web"]
     return {"user_input": user_input, "history": history,
             "kind": "", "question": user_input,
             "attached_context": attached_context,
             "image_url": image_url, "image_exif": image_exif,
+            "image_summary": image_summary, "previous_intent": previous_intent,
             "context": "", "source": "", "stages": stages, "stage": 0,
             "approved": False, "verdict": "", "attempts": [],
             "analysis_1": "", "final_response": "", "validation": [],
@@ -152,16 +163,32 @@ def build_graph(vector_store):
     editor_llm = ChatGroq(model=EDITOR_MODEL, api_key=os.getenv("GROQ_API_KEY"),
                           temperature=0)
 
+    def image_summarizer(state: AgentState) -> AgentState:
+        """Note what the photo shows, once per photo. The caller keeps the note on the
+        conversation, so the router can recognise the photo after the topic drifts."""
+        if vision_llm is None:
+            return state
+        try:
+            reply = vision_llm.invoke(P.image_summary_messages(
+                state["image_url"], state.get("image_exif") or "")).content
+            state["image_summary"] = P.parse_image_summary(reply)
+        except Exception:
+            # A missing note only makes routing rely on the history; never fail the turn.
+            state["image_summary"] = ""
+        return state
+
     def image_router(state: AgentState) -> AgentState:
-        """Ask about the photo, or edit it? The Auto-improve button is always an edit."""
+        """About the photo (ask), an edit, or something else? Auto-improve is always an edit."""
         if state.get("mode") == "auto_edit":
             state["image_intent"] = "edit"
-        elif not state.get("edit_source_id"):
-            state["image_intent"] = "ask"            # no working copy: cannot edit
-        else:
-            reply = grader_llm.invoke(P.image_router_messages(
-                state["user_input"], state.get("history") or "")).content
-            state["image_intent"] = P.parse_image_route(reply)
+            return state
+        reply = grader_llm.invoke(P.image_router_messages(
+            state["user_input"], state.get("history") or "",
+            state.get("image_summary") or "", state.get("previous_intent") or "")).content
+        intent = P.parse_image_route(reply)
+        if intent == "edit" and not state.get("edit_source_id"):
+            intent = "ask"                           # no working copy: cannot edit
+        state["image_intent"] = intent
         return state
 
     def image_analyst(state: AgentState) -> AgentState:
@@ -350,11 +377,18 @@ def build_graph(vector_store):
         return state
 
     def route_start(state: AgentState) -> str:
-        """Only a turn with a photo attached goes down the image branch."""
-        return "image_router" if state.get("image_url") else "triage"
+        """A turn with a photo attached starts at the image branch; a photo with no
+        summary yet is summarised first."""
+        if not state.get("image_url"):
+            return "triage"
+        return "image_router" if state.get("image_summary") else "image_summarizer"
 
     def route_after_image_router(state: AgentState) -> str:
-        return "image_analyst" if state["image_intent"] == "edit" else "image_agent"
+        """Edit → the editor; about the photo → the vision model; anything else →
+        triage, so it gets the same scope check, graded sources and refusal as a
+        turn with no photo."""
+        return {"edit": "image_analyst", "other": "triage"}.get(
+            state["image_intent"], "image_agent")
 
     def route_after_analyst(state: AgentState) -> str:
         """A plan with edits goes to the editor; no plan (or an error) is answered now."""
@@ -379,15 +413,19 @@ def build_graph(vector_store):
     builder.add_node("agent_2", agent_2)
     builder.add_node("validate", validate)
     builder.add_node("image_agent", image_agent)
+    builder.add_node("image_summarizer", image_summarizer)
     builder.add_node("image_router", image_router)
     builder.add_node("image_analyst", image_analyst)
     builder.add_node("image_editor", image_editor)
 
     builder.add_conditional_edges(START, route_start,
-                                  {"image_router": "image_router", "triage": "triage"})
+                                  {"image_summarizer": "image_summarizer",
+                                   "image_router": "image_router", "triage": "triage"})
+    builder.add_edge("image_summarizer", "image_router")
     builder.add_conditional_edges("image_router", route_after_image_router,
                                   {"image_analyst": "image_analyst",
-                                   "image_agent": "image_agent"})
+                                   "image_agent": "image_agent",
+                                   "triage": "triage"})
     builder.add_conditional_edges("image_analyst", route_after_analyst,
                                   {"image_editor": "image_editor",
                                    "validate": "validate"})
