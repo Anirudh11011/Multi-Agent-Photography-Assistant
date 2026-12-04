@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ShutterAide Grounding Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column for the argument, widening to three columns for the side-by-side comparison. */
+:root {
+  --bg: #F3F6F9;
+  --surface: #FFFFFF;
+  --sunk: #E9EEF3;
+  --ink: #0B1424;
+  --muted: #536276;
+  --line: #D7DFE8;
+  --accent: #0B8F72;          /* aurora green, darkened for light ground */
+  --accent-soft: #DDF5EE;
+  --violet: #5B4BD6;
+  --violet-soft: #E9E6FB;
+  --sky: #0369A1;
+  --sky-soft: #DDEFF9;
+  --slate: #475569;
+  --slate-soft: #E6EBF1;
+  --bad: #B4401A;
+  --bad-soft: #FBE7DF;
+  --good: #0B8F72;
+  --aurora: linear-gradient(110deg, #2EE6B6 0%, #38BDF8 55%, #8B7CF6 100%);
+
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "Figtree", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #060A13; --surface: #0E1626; --sunk: #0A111E; --ink: #EAF1F8; --muted: #9FB0C3;
+    --line: rgba(255,255,255,.11);
+    --accent: #34E0B4; --accent-soft: rgba(52,224,180,.12);
+    --violet: #A99EFA; --violet-soft: rgba(139,124,246,.15);
+    --sky: #7DD3FC; --sky-soft: rgba(56,189,248,.13);
+    --slate: #B4C0CF; --slate-soft: rgba(180,192,207,.10);
+    --bad: #FB9A74; --bad-soft: rgba(251,154,116,.12);
+    --good: #34E0B4;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #060A13; --surface: #0E1626; --sunk: #0A111E; --ink: #EAF1F8; --muted: #9FB0C3;
+  --line: rgba(255,255,255,.11);
+  --accent: #34E0B4; --accent-soft: rgba(52,224,180,.12);
+  --violet: #A99EFA; --violet-soft: rgba(139,124,246,.15);
+  --sky: #7DD3FC; --sky-soft: rgba(56,189,248,.13);
+  --slate: #B4C0CF; --slate-soft: rgba(180,192,207,.10);
+  --bad: #FB9A74; --bad-soft: rgba(251,154,116,.12);
+  --good: #34E0B4;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--body); font-size: 1.0625rem; line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap {
+  max-width: 1120px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.prose { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; color: var(--ink); }
+h1 { font-size: clamp(2.2rem, 5vw, 3.5rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
+h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+h3 { font-size: 1.2rem; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; }
+p { margin: 0; }
+.eyebrow {
+  font-family: var(--mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted);
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.mono { font-family: var(--mono); font-size: .88em; }
+.muted { color: var(--muted); }
+
+/* ── Hero ───────────────────────────────────── */
+.hero { padding-block: 3.5rem 2.5rem; border-bottom: 1px solid var(--line); }
+.hero .stack { display: grid; gap: 1.1rem; }
+.hero .bar { height: 4px; width: 88px; border-radius: 2px; background: var(--aurora); }
+.hero .lede { font-size: 1.2rem; color: var(--muted); max-width: 62ch; }
+
+.summary {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px;
+  background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  margin-top: 2rem;
+}
+.summary > div { background: var(--surface); padding: 1.2rem 1.3rem; display: grid; gap: .4rem; align-content: start; }
+.summary p { font-size: .98rem; }
+
+/* ── Sections ───────────────────────────────── */
+section { padding-block: 3.25rem; border-bottom: 1px solid var(--line); }
+section > .wrap { display: grid; gap: 1.5rem; }
+.head { display: grid; gap: .6rem; }
+
+/* Flow of sources */
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem; }
+.flow .node {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: .7rem .9rem; display: grid; gap: .15rem; min-width: 0; flex: 1 1 150px;
+}
+.flow .node b { font-weight: 600; }
+.flow .node small { font-family: var(--mono); font-size: .72rem; color: var(--muted); letter-spacing: .03em; }
+.flow .node.stop { background: var(--sunk); border-style: dashed; }
+.flow .arrow { align-self: center; color: var(--muted); font-family: var(--mono); }
+
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem 1.35rem; display: grid; gap: .7rem; align-content: start; min-width: 0; }
+.panel ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .4rem; }
+
+/* Question → source examples */
+.route { width: 100%; border-collapse: collapse; font-size: .98rem; }
+.route th, .route td { text-align: left; padding: .75rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.route th { font-family: var(--mono); font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+.route td:first-child { font-style: italic; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+
+/* Options with verdicts */
+.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.option { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem 1.35rem; display: grid; gap: .65rem; align-content: start; min-width: 0; }
+.option.chosen { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pill {
+  justify-self: start; font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase;
+  padding: .22rem .55rem; border-radius: 999px; font-weight: 500;
+}
+.pill.no { background: var(--bad-soft); color: var(--bad); }
+.pill.yes { background: var(--accent-soft); color: var(--accent); }
+.option p { font-size: .98rem; color: var(--muted); }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; counter-reset: s; }
+.steps li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .8rem; align-items: start; counter-increment: s; }
+.steps li::before {
+  content: counter(s); font-family: var(--mono); font-size: .85rem; font-weight: 500;
+  width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.steps li b { display: block; }
+.steps li span { color: var(--muted); font-size: .98rem; }
+
+.note { border-left: 3px solid var(--accent); padding: .2rem 0 .2rem 1rem; color: var(--muted); max-width: 68ch; }
+
+/* The question */
+.ask {
+  font-family: var(--display); font-weight: 500; font-size: clamp(1.25rem, 2.4vw, 1.6rem); line-height: 1.3;
+  letter-spacing: -.01em; padding: 1.3rem 1.5rem; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--line); max-width: 52ch;
+}
+.ask .who { display: block; font-family: var(--mono); font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: .4rem; font-weight: 400; }
+.need { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tag { font-family: var(--mono); font-size: .78rem; padding: .3rem .6rem; border-radius: 6px; background: var(--sunk); color: var(--ink); border: 1px solid var(--line); }
+
+/* ── Three-column comparison ────────────────── */
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.col {
+  --c: var(--slate); --c-soft: var(--slate-soft);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  display: grid; grid-template-rows: auto auto 1fr auto auto; min-width: 0; overflow: hidden;
+}
+.col.parts { --c: var(--sky); --c-soft: var(--sky-soft); }
+.col.agent { --c: var(--violet); --c-soft: var(--violet-soft); }
+.col header { padding: 1.2rem 1.3rem 1rem; background: var(--c-soft); display: grid; gap: .3rem; }
+.col header .eyebrow { color: var(--c); }
+.col .how { padding: 1rem 1.3rem; font-size: .96rem; color: var(--muted); border-bottom: 1px solid var(--line); }
+.trace { list-style: none; margin: 0; padding: 1rem 1.3rem; display: grid; gap: .7rem; align-content: start; }
+.trace li { display: grid; grid-template-columns: .8rem minmax(0, 1fr); gap: .65rem; font-size: .95rem; }
+.trace li::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; margin-top: .5rem; background: var(--c); }
+.trace li.miss::before { background: transparent; border: 1.5px solid var(--bad); }
+.trace li.miss { color: var(--bad); }
+.trace .k { font-family: var(--mono); font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); display: block; }
+.result { margin: 0 1.3rem 1rem; padding: .85rem 1rem; border-radius: 10px; font-size: .95rem; display: grid; gap: .2rem; }
+.result.bad { background: var(--bad-soft); }
+.result.good { background: var(--accent-soft); }
+.result b { font-weight: 600; }
+.result.bad b { color: var(--bad); }
+.result.good b { color: var(--good); }
+.col footer { padding: .9rem 1.3rem 1.2rem; border-top: 1px solid var(--line); display: grid; gap: .5rem; font-size: .93rem; }
+.col footer div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .5rem; }
+.col footer dt { font-family: var(--mono); font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding-top: .15rem; }
+.col footer dd { margin: 0; }
+
+.answer {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem 1.4rem;
+  display: grid; gap: .8rem; max-width: 72ch;
+}
+.answer .src { font-family: var(--mono); font-size: .72rem; padding: .12rem .45rem; border-radius: 5px; background: var(--sunk); color: var(--muted); margin-left: .3rem; white-space: nowrap; }
+.answer p { font-size: .98rem; }
+
+.matrix { width: 100%; min-width: 760px; border-collapse: collapse; font-size: .95rem; }
+.matrix th, .matrix td { text-align: left; padding: .8rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.matrix thead th { font-family: var(--display); font-size: 1rem; font-weight: 700; }
+.matrix thead th:nth-child(2) { color: var(--slate); }
+.matrix thead th:nth-child(3) { color: var(--sky); }
+.matrix thead th:nth-child(4) { color: var(--violet); }
+.matrix tbody th { font-weight: 600; width: 22%; }
+.matrix tr:last-child th, .matrix tr:last-child td { border-bottom: 0; }
+.y, .n, .p { font-family: var(--mono); font-size: .8rem; font-weight: 500; margin-right: .35rem; }
+.y { color: var(--good); }
+.n { color: var(--bad); }
+.p { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Industry */
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+
+/* Roadmap */
+.road { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: r; }
+.road li {
+  display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; counter-increment: r;
+  padding-block: 1.1rem; border-top: 1px solid var(--line);
+}
+.road li:first-child { border-top: 0; }
+.road li::before {
+  content: "0" counter(r); font-family: var(--display); font-weight: 700; font-size: 1.6rem; line-height: 1;
+  background: var(--aurora); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.road h3 { margin-bottom: .3rem; }
+.road p { color: var(--muted); font-size: .98rem; max-width: 66ch; }
+
+.decide { background: var(--accent-soft); border-radius: 14px; padding: 1.25rem 1.4rem; display: grid; gap: .6rem; max-width: 76ch; }
+.decide ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .35rem; }
+
+.risks { width: 100%; min-width: 680px; border-collapse: collapse; font-size: .95rem; }
+.risks th, .risks td { text-align: left; padding: .8rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.risks thead th { font-family: var(--mono); font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+.risks tbody th { font-weight: 600; width: 28%; }
+.risks tr:last-child th, .risks tr:last-child td { border-bottom: 0; }
+
+.foot { padding-block: 2rem 3rem; color: var(--muted); font-size: .92rem; }
+.foot .wrap { display: grid; gap: .4rem; }
+
+@media (max-width: 920px) {
+  .cols, .options, .three { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .summary, .pair { grid-template-columns: minmax(0, 1fr); }
+  .flow .arrow { display: none; }
+  .hero { padding-block: 2.5rem 2rem; }
+  section { padding-block: 2.5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero .bar { animation: grow .9s cubic-bezier(.2,.8,.2,1) both; transform-origin: left; }
+  @keyframes grow { from { transform: scaleX(.2); } to { transform: scaleX(1); } }
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="stack">
+      <div class="bar"></div>
+      <span class="eyebrow">ShutterAide · Product strategy · October 2026</span>
+      <h1>Grounding every answer in the right source</h1>
+      <p class="lede">ShutterAide tells photographers what settings a scene needs and where those controls are on their own camera. Doing the second half well takes two things we don't have yet: each camera's manual, and the ability to answer one question from several sources. This report covers both problems, the designs we considered, and the path we recommend.</p>
+    </div>
+    <div class="summary">
+      <div>
+        <span class="eyebrow">The gap</span>
+        <p>Questions about a specific camera body, such as its battery, menus or sensor cleaning, aren't answered from that body's manual. Questions about current facts like prices can be cut short.</p>
+      </div>
+      <div>
+        <span class="eyebrow">The approach</span>
+        <p>Fetch a camera's manual the first time someone asks about it and keep it. Let one question draw on as many sources as it needs.</p>
+      </div>
+      <div>
+        <span class="eyebrow">Next step</span>
+        <p>Build a test set of real questions, then compare two candidate designs against it before committing engineering time.</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="today">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Where we are</span>
+      <h2>How ShutterAide answers today</h2>
+      <p>Every answer is checked before it is written. A reviewer model grades each source against the question. If the source doesn't hold up, the app moves to the next one. If none pass, ShutterAide says it doesn't have reliable information instead of guessing a setting.</p>
+    </div>
+    <div class="flow" aria-label="Order in which sources are tried">
+      <div class="node"><b>Your files</b><small>uploaded manual · graded</small></div>
+      <span class="arrow">→</span>
+      <div class="node"><b>Built-in guides</b><small>photography library · graded</small></div>
+      <span class="arrow">→</span>
+      <div class="node"><b>Web search</b><small>live results · graded</small></div>
+      <span class="arrow">→</span>
+      <div class="node stop"><b>"No reliable source"</b><small>says so, no guessing</small></div>
+    </div>
+    <div class="pair">
+      <div class="panel">
+        <h3>What works</h3>
+        <ul>
+          <li>Answers are honest by design. It refuses rather than inventing an f-stop.</li>
+          <li>Every answer names the source it came from.</li>
+          <li>Technique questions are covered well by the built-in guides.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>What's missing</h3>
+        <ul>
+          <li><b>No camera manuals.</b> The built-in guides are general. Unless the user uploads their own manual, body-specific answers come from the web or not at all.</li>
+          <li><b>One source per answer.</b> The first source that passes review is the only one used, even when the question needs two.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="manuals">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Problem 1</span>
+      <h2>Every camera has its own manual</h2>
+      <p>Canon, Nikon, Sony, Fujifilm and Panasonic each publish a separate manual for every body, often several hundred pages long. A question about the battery on a Sony a6700 needs the a6700 manual, not a Sony manual in general. Many questions need no manual at all.</p>
+    </div>
+    <div class="scroll">
+      <table class="route">
+        <thead><tr><th>A photographer asks</th><th>Kind of question</th><th>Best source</th></tr></thead>
+        <tbody>
+          <tr><td>"How do I photograph the full moon?"</td><td>Technique</td><td>Built-in guides</td></tr>
+          <tr><td>"How do I clean the sensor on my Nikon Z6 III?"</td><td>Specific to one body</td><td>That camera's manual</td></tr>
+          <tr><td>"How much is a replacement battery?"</td><td>Changes over time</td><td>Web search</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="head prose">
+      <h3>Three ways to get manuals in</h3>
+    </div>
+    <div class="options">
+      <article class="option">
+        <span class="pill no">Not chosen</span>
+        <h3>Load every manual in advance</h3>
+        <p>Hundreds of bodies across five brands, re-issued with firmware updates. Most would never be asked about. Storage is manageable; keeping it current is not.</p>
+        <p>A bigger library would not make answers slower or prompts longer. Searches are limited to one camera, so only a few passages reach the model either way.</p>
+      </article>
+      <article class="option">
+        <span class="pill no">Not chosen</span>
+        <h3>Let the model browse brand websites</h3>
+        <p>Support sites are built for people: heavy scripts, region redirects and layouts that change without notice. A model clicking through them is slow, and it takes a different route each time.</p>
+      </article>
+      <article class="option chosen">
+        <span class="pill yes">Chosen</span>
+        <h3>Fetch on first request, then keep it</h3>
+        <p>We only store manuals for cameras our users actually own. The first question about a new body takes a few extra seconds. Later ones are as fast as any other search.</p>
+      </article>
+    </div>
+
+    <div class="panel">
+      <h3>How the chosen approach works</h3>
+      <ol class="steps">
+        <li><div><b>Identify the camera.</b><span>From the question or earlier in the conversation. If the question needs a manual and no camera is named, ShutterAide asks which one.</span></div></li>
+        <li><div><b>Find its manual.</b><span>A curated list maps popular bodies to their official online manuals. For bodies not on the list, search only the brand's own manual site.</span></div></li>
+        <li><div><b>Store it the first time.</b><span>Download the manual, split it into passages and index them under that camera's name.</span></div></li>
+        <li><div><b>Search that camera only, then grade.</b><span>Retrieve the few passages that match the question. The reviewer grades them like any other source.</span></div></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="multi">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Problem 2</span>
+      <h2>Some questions need more than one source</h2>
+    </div>
+    <p class="ask"><span class="who">A user asks</span>"How do I change the battery on my Sony a6700, and how much is a new one?"</p>
+    <div class="need">
+      <span class="tag">first half → a6700 manual</span>
+      <span class="tag">second half → today's prices on the web</span>
+    </div>
+    <div class="prose">
+      <p>Today ShutterAide answers from one source per question. As soon as one passes review, it writes the answer from that alone. Here the price half is either dropped or guessed. There is also a harder version: <i>"What battery does the a6700 use, and where is it cheapest?"</i> The second lookup can't start until the first one has found the battery's name.</p>
+    </div>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Options</span>
+      <h2>Three designs, one question</h2>
+      <p>We traced the same a6700 question through the current design and two alternatives.</p>
+    </div>
+
+    <div class="cols">
+      <article class="col current">
+        <header>
+          <span class="eyebrow">A · Live today</span>
+          <h3>Current: one path, one source</h3>
+        </header>
+        <p class="how">Sources are tried in a fixed order. The answer comes from the first one that passes review.</p>
+        <ol class="trace">
+          <li><div><span class="k">Intake</span>Labels it a general question.</div></li>
+          <li><div><span class="k">Built-in guides</span>Finds general battery advice. Passes review.</div></li>
+          <li><div><span class="k">Answer</span>Written from the guides alone.</div></li>
+          <li class="miss"><div><span class="k">Never reached</span>The a6700 manual and the price search.</div></li>
+        </ol>
+        <div class="result bad"><b>Half answered</b>Generic battery steps. The price is missing or guessed.</div>
+        <footer><dl style="margin:0;display:grid;gap:.5rem">
+          <div><dt>Calls</dt><dd class="num">About 4 model calls</dd></div>
+          <div><dt>Strength</dt><dd>Predictable. Same path every time.</dd></div>
+          <div><dt>Weakness</dt><dd>Can't combine sources.</dd></div>
+        </dl></footer>
+      </article>
+
+      <article class="col parts">
+        <header>
+          <span class="eyebrow">B · Proposal</span>
+          <h3>Parts: split first, search in parallel</h3>
+        </header>
+        <p class="how">Intake splits the question into parts and assigns each part a source. Parts are searched at the same time and graded separately.</p>
+        <ol class="trace">
+          <li><div><span class="k">Intake</span>Two parts: battery → manual, price → web.</div></li>
+          <li><div><span class="k">Part 1</span>Searches the a6700 manual. Passes review.</div></li>
+          <li><div><span class="k">Part 2</span>Searches the web for the price. Passes review.</div></li>
+          <li><div><span class="k">Answer</span>Combines both, citing each source.</div></li>
+        </ol>
+        <div class="result good"><b>Fully answered</b>If the price search fails, that part says so and the battery steps still stand.</div>
+        <footer><dl style="margin:0;display:grid;gap:.5rem">
+          <div><dt>Calls</dt><dd class="num">5 or more model calls</dd></div>
+          <div><dt>Strength</dt><dd>Predictable, and every source is graded.</dd></div>
+          <div><dt>Weakness</dt><dd>The plan is fixed before any results come back, so it can't follow up. Intake has a harder job.</dd></div>
+        </dl></footer>
+      </article>
+
+      <article class="col agent">
+        <header>
+          <span class="eyebrow">C · Proposal</span>
+          <h3>Agent: the model decides what to look up</h3>
+        </header>
+        <p class="how">The model has three tools: manual, guides and web. It asks for what it needs and reads the results, then asks again or answers. Our code runs each lookup and caps how many it may make.</p>
+        <ol class="trace">
+          <li><div><span class="k">Model</span>Requests a manual lookup and a web search together.</div></li>
+          <li><div><span class="k">Our code</span>Runs both, grades the results and returns them.</div></li>
+          <li><div><span class="k">Model</span>Writes the answer, citing each source.</div></li>
+          <li><div><span class="k">Harder version</span>Reads the battery's name from the manual, then searches that exact battery's price.</div></li>
+        </ol>
+        <div class="result good"><b>Fully answered</b>Also handles follow-up lookups that depend on an earlier result.</div>
+        <footer><dl style="margin:0;display:grid;gap:.5rem">
+          <div><dt>Calls</dt><dd class="num">3–5 model calls</dd></div>
+          <div><dt>Strength</dt><dd>Handles every question shape with the least code.</dd></div>
+          <div><dt>Weakness</dt><dd>Path varies run to run. It might answer from memory when it should look something up.</dd></div>
+        </dl></footer>
+      </article>
+    </div>
+
+    <div class="answer">
+      <span class="eyebrow">What the user sees with B or C · illustrative</span>
+      <p><b>Changing the battery</b> <span class="src">Sony a6700 manual</span><br>Turn the camera off, slide the battery door latch on the base and open the door, press the lock lever aside and lift the battery out. Insert the new one with the contacts facing in until the lever clicks.</p>
+      <p><b>Price</b> <span class="src">web</span><br>The a6700 takes the NP-FZ100. Current prices from two retailers, with links.</p>
+    </div>
+
+    <div class="scroll">
+      <table class="matrix">
+        <thead>
+          <tr><th scope="col"><span class="eyebrow">Side by side</span></th><th scope="col">A · Current</th><th scope="col">B · Parts</th><th scope="col">C · Agent</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Two-part question (battery + price)</th><td><span class="n">No</span>One half dropped</td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td></tr>
+          <tr><th scope="row">Follow-up question (find battery, then its price)</th><td><span class="n">No</span></td><td><span class="n">No</span>Plan is set before results arrive</td><td><span class="y">Yes</span></td></tr>
+          <tr><th scope="row">No lookup needed (full moon)</th><td>Searches anyway</td><td>A one-part plan, same as today</td><td>Answers directly</td></tr>
+          <tr><th scope="row">Same path every time</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">No</span>Varies by run</td></tr>
+          <tr><th scope="row">Every source graded</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">If built in</span>Grading runs inside each tool</td></tr>
+          <tr><th scope="row">When a source fails</th><td>Whole answer refused</td><td>That part says "not found"</td><td>Tries another tool or says "not found"</td></tr>
+          <tr><th scope="row">Model calls per question</th><td class="num">About 4</td><td class="num">5 or more</td><td class="num">3–5</td></tr>
+          <tr><th scope="row">Build effort</th><td>None, live</td><td>Largest: parallel search, merge step, new progress display</td><td>Moderate: tools, a lookup loop, progress display</td></tr>
+          <tr><th scope="row">Main risk</th><td>Misses half the question</td><td>Intake splits the question wrongly</td><td>Model skips a lookup it needed</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="industry">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Context</span>
+      <h2>How large AI products handle this</h2>
+      <p>From what the major AI companies have published, assistants such as Claude and ChatGPT use design C. The model gets a set of tools and decides on each turn whether to search, which tool to use, and whether to run several at once. For long research tasks, Anthropic describes a lead agent that plans the work and hands pieces to sub-agents running in parallel, then combines what they find. That is design B with the model doing the split.</p>
+    </div>
+    <div class="three">
+      <div class="panel">
+        <h3>The model routes</h3>
+        <p class="muted">Written tool descriptions and instructions tell it when to search. There is no separate classifier.</p>
+      </div>
+      <div class="panel">
+        <h3>Fixed checks remain</h3>
+        <p class="muted">Step limits, safety filters and output checks still sit around the model's choices.</p>
+      </div>
+      <div class="panel">
+        <h3>Start simple</h3>
+        <p class="muted">Anthropic's published advice: use fixed workflows where they work, and move to agents when they don't. Questions that span sources are where fixed workflows run out.</p>
+      </div>
+    </div>
+    <p class="note">The difference for us is that those products run on models trained heavily for tool use, and they test them against large evaluation sets. ShutterAide's answer model supports tool calling, but we need our own tests to know how well it routes photography questions.</p>
+  </div>
+</section>
+
+<section id="plan">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Recommendation</span>
+      <h2>Measure first, then build</h2>
+    </div>
+    <ol class="road">
+      <li><div><h3>Build the test set</h3><p>Write 20–30 real questions, each labelled with the sources it needs: technique, body-specific, current facts, two-part and follow-up. Every design is judged against this set.</p></div></li>
+      <li><div><h3>Prototype B and C side by side</h3><p>Start without manuals, using the guides and the web. Measure how often each design picks the right sources, the cost per answer and the response time. C is the smaller change, so it goes first.</p></div></li>
+      <li><div><h3>Add camera manuals</h3><p>Bring in on-demand manuals for 3–5 popular bodies to test the full flow, then widen the curated list to the 30–50 most-owned bodies.</p></div></li>
+      <li><div><h3>Keep the safeguards</h3><p>Graded sources, final answer checks for invented links and leaked keys, and a cap on lookups per question all carry over to whichever design wins.</p></div></li>
+    </ol>
+    <div class="decide">
+      <h3>How we'll decide</h3>
+      <ul>
+        <li>Pick <b>C</b> if it chooses sources at least as accurately as B on the test set.</li>
+        <li>Pick <b>B</b> if C skips lookups it should make.</li>
+        <li>If two-part questions turn out to be rare, keep the current design and add manuals to it.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="risks">
+  <div class="wrap">
+    <div class="head prose">
+      <span class="eyebrow">Risks</span>
+      <h2>What could go wrong</h2>
+    </div>
+    <div class="scroll">
+      <table class="risks">
+        <thead><tr><th scope="col">Risk</th><th scope="col">Effect</th><th scope="col">Mitigation</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Usage limits on the model provider and free web search</th><td>More calls per question, sometimes in bursts, can slow answers or fail searches.</td><td>Cap lookups per question and retry with back-off. Move to a paid search service as usage grows.</td></tr>
+          <tr><th scope="row">A question is sent to the wrong source</th><td>An answer with the wrong grounding, or a slower one.</td><td>Every lookup falls back to the web. Worked examples go in the instructions. The test set tracks accuracy.</td></tr>
+          <tr><th scope="row">Brand websites change</th><td>Manual links break.</td><td>Check the curated list on a schedule. The fallback search stays limited to each brand's own site.</td></tr>
+          <tr><th scope="row">The model answers from memory (design C)</th><td>Settings advice without a source behind it.</td><td>Instructions require a manual lookup for body-specific questions, checked by the test set.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap">
+    <p><b>Status.</b> Design A is live at <a href="https://multi-agent-photography-assistant-gpegihzwybyrkdw233xcmn.streamlit.app/" target="_blank" rel="noopener">the ShutterAide app</a>. Designs B and C and the manual source are proposals and have not been built.</p>
+    <p>Model-call counts are estimates from the current design and the proposed changes, not measurements.</p>
+  </div>
+</footer>
+</body>
+</html>

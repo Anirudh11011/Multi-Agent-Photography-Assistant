@@ -37,9 +37,12 @@ PAGE_ICON = "📷"
 USER_AVATAR = ":material/person:"
 BOT_AVATAR = ":material/photo_camera:"
 
-UPLOAD_HINT = "Add your camera manual"
-
 STEP_LABELS = {
+    "image_agent":        ("Image",     "Looked at your photo"),
+    "image_summarizer":   ("Photo",     "Noted what's in your photo"),
+    "image_router":       ("Intake",    "About the photo, an edit, or something else?"),
+    "image_analyst":      ("Analysis",  "Studied the photo and planned the edits"),
+    "image_editor":       ("Editing",   "Applied the edits with the editing tools"),
     "triage":             ("Intake",    "Worked out what you're asking"),
     "redirect":           ("Replied",   "No search needed for this message"),
     "gather_context":     ("Context",   "Gathered reference material"),
@@ -62,7 +65,7 @@ PANE_EASE = ".45s cubic-bezier(.2,.8,.2,1)"
 
 _PANE_TOGGLE = (
     '<input type="checkbox" id="camera-pane-collapsed" class="camera-pane-state" '
-    'aria-label="Hide the camera panel">'
+    'aria-label="Toggle the camera panel">'
     '<label for="camera-pane-collapsed" class="camera-pane-rail" title="Show the camera panel">'
     '<span class="chevron">‹</span><span class="text">{label}</span></label>'
 )
@@ -177,53 +180,83 @@ section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{
     color: var(--text-soft) !important; font-size: .76rem !important;
 }}
 
-/* File uploader, reduced to a "+" and one line. The whole row opens the file
-   picker and still accepts a drop. Once files are attached Streamlit lists
-   them in the same box, with its own "add" button for more. */
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {{
-    display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
-    gap: .7rem; min-height: 0; height: auto;
-    padding: .5rem .65rem;
+/* ── Composer: "+" menu beside the chat input ─────────────── */
+.st-key-composer {{ flex-wrap: nowrap; }}
+.st-key-composer [data-testid="stChatInput"] {{ flex: 1 1 auto; min-width: 0; }}
+.st-key-composer-add {{ flex: none; }}
+.st-key-composer-add button {{
+    position: relative;
+    width: 46px; height: 46px; min-height: 0; padding: 0; margin: 0;
+    display: grid; place-items: center;
+    border: none !important; border-radius: 50% !important;
+    background: var(--gradient) !important; color: var(--on-accent) !important;
+    font-size: 1.5rem; font-weight: 400; line-height: 1;
+    box-shadow: 0 6px 18px rgba(52,224,180,.30);
+    transition: transform .15s ease, box-shadow .2s ease;
+}}
+/* The "+" text sits off-centre inside Streamlit's label wrappers (font
+   baseline, line height, the hidden chevron's slot), so it is hidden — still
+   read by screen readers — and the plus is drawn as two bars at the exact
+   centre of the circle. */
+.st-key-composer-add button > * {{
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+}}
+.st-key-composer-add button::before,
+.st-key-composer-add button::after {{
+    content: ""; position: absolute; top: 50%; left: 50%;
+    width: 18px; height: 2.5px; border-radius: 2px;
+    background: var(--on-accent);
+    transform: translate(-50%, -50%);
+}}
+.st-key-composer-add button::after {{ transform: translate(-50%, -50%) rotate(90deg); }}
+.st-key-composer-add button:hover {{
+    transform: scale(1.06); box-shadow: 0 8px 22px rgba(52,224,180,.42);
+}}
+/* Popovers have no chevron here: the "+" is the whole control. */
+.st-key-composer-add button [data-testid="stIconMaterial"] {{ display: none; }}
+
+[data-testid="stPopoverBody"] {{
+    background: rgba(13,20,34,.92) !important;
+    border: 1px solid var(--line); border-radius: 18px;
+    -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+    box-shadow: 0 18px 44px rgba(0,0,0,.45);
+    min-width: 320px;
+}}
+[data-testid="stPopoverBody"] [data-testid="stWidgetLabel"] p {{
+    font-size: .72rem; font-weight: 600; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--text-soft);
+}}
+[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] {{
     background: rgba(255,255,255,.04) !important;
     border: 1px dashed rgba(255,255,255,.20) !important;
-    border-radius: 16px; cursor: pointer;
+    border-radius: 14px; padding: .55rem .7rem;
     transition: background .2s ease, border-color .2s ease;
 }}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]:hover {{
+[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"]:not([aria-disabled="true"]):hover {{
     background: rgba(52,224,180,.07) !important;
     border-color: rgba(52,224,180,.55) !important;
 }}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzoneInstructions"] {{
-    display: none;
-}}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]:not(:has([data-testid="stFileChips"]))::after {{
-    content: "{UPLOAD_HINT}"; font-size: .86rem; font-weight: 500; color: var(--text);
-}}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]:has([data-testid="stFileChips"]) > div {{ width: 100%; }}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] :is(button[kind="secondary"], button[kind="borderlessIcon"]) {{
-    position: relative; flex: none;
-    width: 34px; height: 34px; min-height: 0; padding: 0; margin: 0;
-    display: grid; place-items: center;
-    border: none !important; border-radius: 50% !important;
-    background: var(--gradient) !important;
-    box-shadow: 0 4px 14px rgba(52,224,180,.28);
-    transition: transform .15s ease, box-shadow .2s ease;
-}}
-/* The button's own label stays for screen readers; only the "+" is seen. */
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] :is(button[kind="secondary"], button[kind="borderlessIcon"]) > * {{
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
-}}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] :is(button[kind="secondary"], button[kind="borderlessIcon"])::before {{
-    content: "+"; font-size: 1.45rem; font-weight: 400; line-height: 1;
-    color: var(--on-accent);
-}}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]:hover :is(button[kind="secondary"], button[kind="borderlessIcon"]) {{
-    transform: scale(1.06); box-shadow: 0 6px 18px rgba(52,224,180,.40);
-}}
-section[data-testid="stSidebar"] [data-testid="stFileChip"] {{
+[data-testid="stPopoverBody"] [data-testid="stFileChip"] {{
     background: rgba(255,255,255,.06); border: 1px solid var(--line);
     border-radius: 12px;
 }}
+
+/* The attached photo, as a chip above the input. */
+.st-key-image-preview {{
+    width: fit-content; max-width: 100%;
+    padding: .35rem .5rem .35rem .4rem; margin-bottom: .35rem;
+    background: rgba(13,20,34,.80); border: 1px solid rgba(52,224,180,.30);
+    border-radius: 14px;
+    -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}}
+.st-key-image-preview img {{ border-radius: 9px; object-fit: cover; height: 52px; }}
+.image-preview-name {{
+    font-size: .82rem; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px;
+    display: inline-block;
+}}
+.st-key-image-preview button {{ padding: .25rem .55rem; font-size: .78rem; }}
 
 /* ── Chat ─────────────────────────────────────────────────── */
 [data-testid="stChatMessage"] {{
@@ -419,7 +452,12 @@ section[data-testid="stSidebar"] .stButton > button[kind="secondary"] {{
    #camera-pane-collapsed  a checkbox, flipped by the pane's hide button and by
                        the rail. Pure CSS on purpose: a Streamlit button would
                        rerun the script, and a rerun mid-answer discards it. */
-.st-key-camera-dock {{ position: fixed; top: 0; right: 0; width: 0; height: 0; }}
+/* z-index: being fixed, the dock is a stacking context; without one the chat
+   bubbles, which come later in the page, would paint over the pane wherever
+   the two overlap. It stays under Streamlit's header and sidebar drawer. */
+.st-key-camera-dock {{
+    position: fixed; top: 0; right: 0; width: 0; height: 0; z-index: 100;
+}}
 
 .stAppViewContainer {{ transition: right {PANE_EASE}; }}
 .stApp:has(.st-key-camera-pane) .stAppViewContainer {{ right: {PANEL_WIDTH}; }}
@@ -497,14 +535,148 @@ section[data-testid="stSidebar"] .stButton > button[kind="secondary"] {{
 .camera-pane-rail:hover {{ color: var(--accent); background: rgba(13,20,34,.80); }}
 .stApp:has(#camera-pane-collapsed:checked) .camera-pane-rail {{ transform: none; }}
 
-/* Too narrow to split: the pane opens over the chat instead of beside it. */
+/* Too narrow to split: the pane opens over the chat instead of beside it. The
+   checkbox means the same as on desktop (unchecked = open), so a new camera
+   still opens by itself. The chat keeps its full width while the pane is open
+   and gives up only the rail's width once it is collapsed. */
 @media (max-width: 1100px) {{
-    .stApp:has(.st-key-camera-pane) .stAppViewContainer {{ right: {RAIL_WIDTH}; }}
+    .stApp:has(.st-key-camera-pane) .stAppViewContainer {{ right: 0; }}
+    .stApp:has(#camera-pane-collapsed:checked) .stAppViewContainer {{ right: {RAIL_WIDTH}; }}
     .st-key-camera-pane {{
         width: min({PANEL_WIDTH}, 88vw);
         box-shadow: -16px 0 40px rgba(0,0,0,.45);
     }}
 }}
+/* ── Phones ───────────────────────────────────────────────── */
+/* Streamlit turns the sidebar into a drawer at this width; the rest follows.
+   The chat keeps the full width, and the camera pane becomes a compact card
+   under the top bar: it opens by itself when a camera is named, stays clear of
+   the input bar, and its ✕ folds it into a small "Camera" pill in the top bar.
+   A tap on the pill brings the card back. */
+@media (max-width: 768px) {{
+    /* Glass blur on every bubble makes phone scrolling stutter: solid tint. */
+    :root {{ --glass: rgba(13, 20, 34, .84); }}
+    [data-testid="stChatMessage"], .example {{
+        -webkit-backdrop-filter: none; backdrop-filter: none;
+    }}
+
+    [data-testid="stMainBlockContainer"] {{
+        padding: 3.4rem .85rem 1rem;
+    }}
+    [data-testid="stBottomBlockContainer"] {{
+        padding: .5rem .85rem calc(.9rem + env(safe-area-inset-bottom));
+    }}
+
+    .masthead {{ padding: .4rem 0 1rem; }}
+    .masthead .wordmark {{ font-size: 1.9rem; }}
+    .masthead .tagline {{ font-size: .92rem; }}
+    .example {{ padding: .75rem 1rem; }}
+
+    [data-testid="stChatMessage"] {{
+        padding: .8rem .85rem; gap: .6rem; border-radius: 18px;
+    }}
+    /* Long words, links and wide tables stay inside the bubble. */
+    [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{
+        overflow-wrap: anywhere; min-width: 0;
+    }}
+    [data-testid="stChatMessage"] table {{ font-size: .86rem; }}
+    [data-testid="stChatMessage"] th, [data-testid="stChatMessage"] td {{
+        padding-right: .45rem;
+    }}
+    [data-testid="stChatMessage"] pre {{ overflow-x: auto; }}
+    [data-testid="stChatMessage"] img {{ max-width: 100%; height: auto; }}
+
+    /* Room for a thumb. */
+    section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]) {{
+        padding: .68rem .8rem;
+    }}
+    section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{
+        padding: .65rem 1rem;
+    }}
+    [class*="st-key-feedback-"] button {{ padding: .5rem .8rem; }}
+    /* The photo chip stays on one line: the name gives way, and the remove
+       button is just its ✕. */
+    .st-key-image-preview {{ flex-wrap: nowrap; }}
+    .st-key-image-preview > * {{ flex: 0 1 auto; width: auto; min-width: 0; }}
+    .st-key-image-preview button {{ padding: .5rem .6rem; }}
+    .st-key-image-preview button [data-testid="stMarkdownContainer"] {{ display: none; }}
+    .image-preview-name {{ max-width: 42vw; vertical-align: middle; }}
+
+    [data-testid="stPopoverBody"] {{
+        min-width: 0; width: calc(100vw - 1.7rem); max-width: 420px;
+    }}
+
+    /* Camera pane → card under the top bar. */
+    .stApp:has(.st-key-camera-pane) .stAppViewContainer,
+    .stApp:has(#camera-pane-collapsed:checked) .stAppViewContainer {{ right: 0; }}
+
+    .st-key-camera-pane {{
+        top: calc(3.4rem + env(safe-area-inset-top)); bottom: auto;
+        left: .75rem; right: .75rem;
+        width: auto; height: auto; max-height: 46vh; max-height: 46dvh;
+        flex-direction: row; flex-wrap: wrap; align-items: flex-start;
+        gap: .55rem .75rem;
+        padding: .6rem .85rem .85rem;
+        border: 1px solid rgba(52,224,180,.28); border-radius: 20px;
+        background: rgba(8,13,24,.95);
+        -webkit-backdrop-filter: none; backdrop-filter: none;
+        box-shadow: 0 18px 44px rgba(0,0,0,.55);
+        animation: camera-card-in .3s ease;
+        transition: opacity .25s ease, transform .25s ease, visibility .25s;
+    }}
+    @keyframes camera-card-in {{
+        from {{ opacity: 0; transform: translateY(-10px); }}
+    }}
+    .stApp:has(#camera-pane-collapsed:checked) .st-key-camera-pane {{
+        opacity: 0; transform: translateY(-10px);
+        visibility: hidden; pointer-events: none;
+    }}
+    /* Header full width; the cameras share the row below it. */
+    .st-key-camera-pane > * {{ flex: 1 1 0; width: auto; min-width: 0; }}
+    .st-key-camera-pane > :has(.camera-pane-head) {{ flex-basis: 100%; }}
+    .st-key-camera-pane [data-testid="stElementContainer"]:has([data-testid="stImage"])
+        ~ [data-testid="stElementContainer"]:has([data-testid="stImage"]) {{
+        border-top: none; padding-top: 0;
+    }}
+    .st-key-camera-pane img {{ max-height: 26vh; max-height: 26dvh; border-radius: 12px; }}
+    .st-key-camera-pane [data-testid="stImageCaption"] {{ font-size: .8rem; }}
+
+    .camera-pane-hide {{ width: 40px; height: 40px; font-size: 0; }}
+    .camera-pane-hide::after {{ content: "✕"; font-size: 1rem; }}
+
+    /* The rail → a pill in the top bar, beside the sidebar button. Streamlit's
+       header is an empty strip lying over that spot: let taps through it,
+       except on its own buttons. */
+    [data-testid="stHeader"], [data-testid="stHeader"] div {{ pointer-events: none; }}
+    [data-testid="stHeader"] :is(button, a, [role="button"]) {{ pointer-events: auto; }}
+    .camera-pane-rail {{
+        top: .68rem; left: 3.5rem; right: auto; width: auto; height: 38px;
+        flex-direction: row; gap: .4rem; padding: 0 .95rem;
+        border: 1px solid rgba(52,224,180,.35); border-radius: 999px;
+        background: rgba(13,20,34,.86); color: var(--text);
+        box-shadow: 0 6px 18px rgba(0,0,0,.35);
+        -webkit-backdrop-filter: none; backdrop-filter: none;
+        /* Hidden while the card is open; shown once it is folded away. */
+        transform: none; opacity: 0; visibility: hidden; pointer-events: none;
+        transition: opacity .2s ease, visibility .2s;
+    }}
+    .stApp:has(#camera-pane-collapsed:checked) .camera-pane-rail {{
+        opacity: 1; visibility: visible; pointer-events: auto;
+    }}
+    .camera-pane-rail::before {{
+        content: ""; width: 7px; height: 7px; border-radius: 50%;
+        background: var(--accent); box-shadow: 0 0 8px var(--accent);
+    }}
+    .camera-pane-rail .chevron {{ display: none; }}
+    .camera-pane-rail .text {{ writing-mode: horizontal-tb; }}
+}}
+
+/* Touch screens keep a button "hovered" after a tap: don't leave it lifted. */
+@media (hover: none) {{
+    .stButton > button:hover, .st-key-composer-add button:hover,
+    [data-testid="stChatInputSubmitButton"]:not(:disabled):hover {{ transform: none; }}
+}}
+
 @media (prefers-reduced-motion: reduce) {{
     .stAppViewContainer, .st-key-camera-pane, .camera-pane-rail,
     [data-testid="stChatMessage"], .stButton > button {{
@@ -544,6 +716,29 @@ def masthead(title: str = PAGE_TITLE, tagline: str = TAGLINE) -> None:
         f'<div class="tagline">{tagline}</div></div>',
         unsafe_allow_html=True,
     )
+
+
+# Streamlit's phone drawer covers the chat and stays open after a tap inside
+# it. This presses its own close button, on phone widths only.
+_CLOSE_DRAWER = """
+<script data-run="{nonce}">
+if (window.matchMedia("(max-width: 768px)").matches) {{
+    const close = document.querySelector(
+        '[data-testid="stSidebarCollapseButton"] button, ' +
+        '[data-testid="stSidebar"] [data-testid="stBaseButton-headerNoPadding"]');
+    if (close) close.click();
+}}
+</script>
+"""
+
+
+def close_sidebar_on_phone(nonce: object = "") -> None:
+    """Close the sidebar drawer once, if the screen is phone-sized.
+
+    Call it on the run after a tap that picked something from the sidebar.
+    nonce: anything that differs between calls, so the script runs each time.
+    """
+    st.html(_CLOSE_DRAWER.format(nonce=nonce), unsafe_allow_javascript=True)
 
 
 def example_card(text: str = EXAMPLE) -> None:

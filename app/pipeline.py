@@ -13,6 +13,25 @@ falls through to the next source:
           ↓ rejected
     "I don't have relevant information"
 
+A conversation with a photo attached starts at the image branch. The first turn
+with a new photo writes a two-line summary of it, kept on the conversation for
+every later turn. The router then decides whether the message is about the photo
+at all:
+
+    [image_summarizer, first turn only] → image_router
+        ─ask→   image_agent (vision model answers about the photo) → validate
+        ─edit→  image_analyst (Agent 1, vision: writes the edit plan)
+                  → image_editor (Agent 2: calls the MCP editing tools)
+                  → validate
+        ─other→ triage → the ladder above (scope check, graded sources, validate)
+
+"other" is a message not about the photo ("how do I shoot mountains in the
+rain?"). It leaves the image branch and gets the same guardrails as a turn with
+no photo; the photo stays attached for the next turn that is about it.
+
+The Auto-improve button enters the edit branch directly (mode "auto_edit"), and
+the analyst then decides every edit itself.
+
 Nothing here touches Streamlit; resources.py holds the cached, compiled graph.
 """
 
@@ -23,11 +42,18 @@ from typing import TypedDict
 from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, START, END
 
+from app import image_editing as editing
 from app import prompts as P
 from app.guardrails import check_format, redact_secrets, strip_invented_urls
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
-    WEB_RESULTS, REFUSAL,
+    WEB_RESULTS, REFUSAL, VISION_MODEL, VISION_TEMPERATURE,
+    EDITOR_MODEL, EDIT_MAX_STEPS, IMAGE_MAX_EDGE, IMAGE_JPEG_QUALITY,
+)
+
+VISION_NOT_CONFIGURED = (
+    "Image analysis isn't set up yet: no vision model is configured. Set "
+    "`VISION_MODEL` in `app/settings.py` to a model that accepts images."
 )
 
 
@@ -37,8 +63,11 @@ class AgentState(TypedDict):
     kind: str            # "settings" | "question" | "smalltalk" | "outside"
     question: str        # user_input made standalone by triage; used for search
     attached_context: str
+    image_url: str       # data: URL of the attached photo; "" when there is none
+    image_exif: str      # shooting settings read from the photo's EXIF, or ""
+    image_summary: str   # two-line note of what the photo shows; "" until written
     context: str
-    source: str          # "attached" | "retrieved" | "web" | "none"
+    source: str          # "attached" | "retrieved" | "web" | "image" | "none"
     stages: list         # sources still to try, in order
     stage: int           # index of the next source to try
     approved: bool
@@ -47,18 +76,57 @@ class AgentState(TypedDict):
     analysis_1: str
     final_response: str
     validation: list      # findings from the validate node, shown in the trace
+    # Photo editing. edit_dir/edit_source_id name the working image the next edit
+    # starts from (the latest edited version); both "" when editing is unavailable.
+    mode: str             # "" (typed message) | "auto_edit" (Auto-improve button)
+    edit_dir: str
+    edit_source_id: str
+    image_intent: str     # "ask" | "edit" | "other", set by image_router
+    previous_intent: str  # image_intent of the previous turn; "" on the first
+    edit_plan: str        # Agent 1's plan, handed to Agent 2
+    edited_image_id: str  # the result; "" when nothing was changed
+    edit_log: list        # Agent 2's tool calls, for the trace
 
 
-def initial_state(user_input: str, history: str, attached_context: str) -> AgentState:
+def initial_state(user_input: str, history: str, attached_context: str,
+                  image_url: str = "", image_exif: str = "", *, mode: str = "",
+                  edit_dir: str = "", edit_source_id: str = "",
+                  image_summary: str = "", previous_intent: str = "") -> AgentState:
     """A fresh state for one turn, with the ladder this turn will climb."""
     # The ladder: attached files first (when present), then archive, then web.
+    # It is built on photo turns too: a message the router marks "other" climbs it.
     stages = (["attached"] if attached_context else []) + ["retrieved", "web"]
     return {"user_input": user_input, "history": history,
             "kind": "", "question": user_input,
             "attached_context": attached_context,
+            "image_url": image_url, "image_exif": image_exif,
+            "image_summary": image_summary, "previous_intent": previous_intent,
             "context": "", "source": "", "stages": stages, "stage": 0,
             "approved": False, "verdict": "", "attempts": [],
-            "analysis_1": "", "final_response": "", "validation": []}
+            "analysis_1": "", "final_response": "", "validation": [],
+            "mode": mode, "edit_dir": edit_dir, "edit_source_id": edit_source_id,
+            "image_intent": "", "edit_plan": "", "edited_image_id": "",
+            "edit_log": []}
+
+
+def edit_answer(plan: dict, result: "editing.EditResult | None") -> str:
+    """What the user reads after an edit, built from what was actually applied."""
+    if result is not None and result.error:
+        return ("I couldn't edit the photo this time: the editing tools failed "
+                f"(`{result.error[:200]}`). Your photo is unchanged.")
+    parts = []
+    if plan.get("summary"):
+        parts.append(plan["summary"])
+    edits = result.edits if result else []
+    if edits:
+        parts.append("**Edits applied**\n" + "\n".join(f"- {e}" for e in edits))
+    else:
+        parts.append("No edits were applied, so your photo is unchanged.")
+    if plan.get("cannot"):
+        parts.append(f"**Not possible with the editing tools:** {plan['cannot']}")
+    if result and result.notes:
+        parts.append(f"_Editor note: {result.notes}_")
+    return "\n\n".join(parts)
 
 
 def web_search(query: str) -> str:
@@ -85,6 +153,97 @@ def build_graph(vector_store):
     # visible output to one line, which is bound enough.
     grader_llm = ChatGroq(model=SUPERVISOR_MODEL, api_key=os.getenv("GROQ_API_KEY"),
                           temperature=0)
+
+    # Built only when the placeholder has been replaced, so a missing model name
+    # shows up as a clear message on an image turn instead of an API error.
+    vision_llm = (None if VISION_MODEL.startswith("REPLACE_") else
+                  ChatGroq(model=VISION_MODEL, api_key=os.getenv("GROQ_API_KEY"),
+                           temperature=VISION_TEMPERATURE))
+    # Agent 2 only maps a written plan onto tool calls: temperature 0.
+    editor_llm = ChatGroq(model=EDITOR_MODEL, api_key=os.getenv("GROQ_API_KEY"),
+                          temperature=0)
+
+    def image_summarizer(state: AgentState) -> AgentState:
+        """Note what the photo shows, once per photo. The caller keeps the note on the
+        conversation, so the router can recognise the photo after the topic drifts."""
+        if vision_llm is None:
+            return state
+        try:
+            reply = vision_llm.invoke(P.image_summary_messages(
+                state["image_url"], state.get("image_exif") or "")).content
+            state["image_summary"] = P.parse_image_summary(reply)
+        except Exception:
+            # A missing note only makes routing rely on the history; never fail the turn.
+            state["image_summary"] = ""
+        return state
+
+    def image_router(state: AgentState) -> AgentState:
+        """About the photo (ask), an edit, or something else? Auto-improve is always an edit."""
+        if state.get("mode") == "auto_edit":
+            state["image_intent"] = "edit"
+            return state
+        reply = grader_llm.invoke(P.image_router_messages(
+            state["user_input"], state.get("history") or "",
+            state.get("image_summary") or "", state.get("previous_intent") or "")).content
+        intent = P.parse_image_route(reply)
+        if intent == "edit" and not state.get("edit_source_id"):
+            intent = "ask"                           # no working copy: cannot edit
+        state["image_intent"] = intent
+        return state
+
+    def image_analyst(state: AgentState) -> AgentState:
+        """Agent 1: look at the current version of the photo and write the edit plan."""
+        state["kind"], state["source"] = "edit", "edit"
+        if vision_llm is None:
+            state["final_response"] = VISION_NOT_CONFIGURED
+            return state
+        folder, image_id = state["edit_dir"], state["edit_source_id"]
+        try:
+            tools = editing.tool_catalog()
+        except Exception as exc:
+            state["final_response"] = edit_answer({}, editing.EditResult(
+                image_id=image_id, error=f"{type(exc).__name__}: {exc}"))
+            return state
+        state["edit_plan"] = vision_llm.invoke(P.edit_plan_messages(
+            mode="auto" if state.get("mode") == "auto_edit" else "requested",
+            message=state["user_input"], history=state.get("history") or "",
+            image_url=editing.data_url(folder, image_id, IMAGE_MAX_EDGE,
+                                       IMAGE_JPEG_QUALITY),
+            exif=state.get("image_exif") or "",
+            stats=editing.measure(folder, image_id), tools=tools,
+        )).content
+        plan = P.parse_edit_plan(state["edit_plan"])
+        if not plan["has_edits"]:
+            # Nothing to do (or nothing possible): answer now, skip the editor.
+            state["final_response"] = edit_answer(plan, None)
+        return state
+
+    def image_editor(state: AgentState) -> AgentState:
+        """Agent 2: carry out the plan with the MCP editing tools."""
+        result = editing.run_editor(editor_llm, state["edit_plan"], state["edit_dir"],
+                                    state["edit_source_id"], EDIT_MAX_STEPS)
+        if result.image_id != state["edit_source_id"]:
+            state["edited_image_id"] = result.image_id
+        state["edit_log"] = result.calls or ([result.error] if result.error else [])
+        state["final_response"] = edit_answer(P.parse_edit_plan(state["edit_plan"]),
+                                              result)
+        return state
+
+    def image_agent(state: AgentState) -> AgentState:
+        """The vision model looks at the attached photo and writes the answer."""
+        state["kind"], state["source"] = "image", "image"
+        # The user's documents, if any, ground camera-specific control names, and
+        # validate() checks links in the answer against them.
+        state["context"] = (state.get("attached_context") or "").strip()
+        if vision_llm is None:
+            state["final_response"] = VISION_NOT_CONFIGURED
+            return state
+        state["final_response"] = vision_llm.invoke(P.image_messages(
+            message=state["user_input"], history=state.get("history") or "",
+            image_url=state["image_url"], exif=state.get("image_exif") or "",
+            context=state["context"],
+        )).content
+        return state
 
     def triage(state: AgentState) -> AgentState:
         """Classify the request and make it standalone, before any source is searched."""
@@ -217,6 +376,24 @@ def build_graph(vector_store):
         state["validation"] = findings
         return state
 
+    def route_start(state: AgentState) -> str:
+        """A turn with a photo attached starts at the image branch; a photo with no
+        summary yet is summarised first."""
+        if not state.get("image_url"):
+            return "triage"
+        return "image_router" if state.get("image_summary") else "image_summarizer"
+
+    def route_after_image_router(state: AgentState) -> str:
+        """Edit → the editor; about the photo → the vision model; anything else →
+        triage, so it gets the same scope check, graded sources and refusal as a
+        turn with no photo."""
+        return {"edit": "image_analyst", "other": "triage"}.get(
+            state["image_intent"], "image_agent")
+
+    def route_after_analyst(state: AgentState) -> str:
+        """A plan with edits goes to the editor; no plan (or an error) is answered now."""
+        return "validate" if state.get("final_response") else "image_editor"
+
     def route_after_triage(state: AgentState) -> str:
         return "redirect" if state["kind"] in ("smalltalk", "outside") else "gather_context"
 
@@ -235,8 +412,25 @@ def build_graph(vector_store):
     builder.add_node("agent_1", agent_1)
     builder.add_node("agent_2", agent_2)
     builder.add_node("validate", validate)
+    builder.add_node("image_agent", image_agent)
+    builder.add_node("image_summarizer", image_summarizer)
+    builder.add_node("image_router", image_router)
+    builder.add_node("image_analyst", image_analyst)
+    builder.add_node("image_editor", image_editor)
 
-    builder.add_edge(START, "triage")
+    builder.add_conditional_edges(START, route_start,
+                                  {"image_summarizer": "image_summarizer",
+                                   "image_router": "image_router", "triage": "triage"})
+    builder.add_edge("image_summarizer", "image_router")
+    builder.add_conditional_edges("image_router", route_after_image_router,
+                                  {"image_analyst": "image_analyst",
+                                   "image_agent": "image_agent",
+                                   "triage": "triage"})
+    builder.add_conditional_edges("image_analyst", route_after_analyst,
+                                  {"image_editor": "image_editor",
+                                   "validate": "validate"})
+    builder.add_edge("image_editor", "validate")
+    builder.add_edge("image_agent", "validate")
     builder.add_conditional_edges("triage", route_after_triage,
                                   {"redirect": "redirect",
                                    "gather_context": "gather_context"})
