@@ -69,6 +69,19 @@ Tested against Groq with two requests in a row (3 tool calls, then 2): after eac
 only the original and the final image(s) remain (3 PNGs in total), and "Edits applied"
 still lists every step.
 
+## Update 3: questions not about the photo (bug fix)
+
+Fixes the bug in [BUG_IMAGE_CONTEXT_CARRYOVER.md](BUG_IMAGE_CONTEXT_CARRYOVER.md).
+`PROMPT_VERSION` → `2026-12-03.1`.
+
+| File | Change |
+|---|---|
+| `app/pipeline.py` | New `image_summarizer` node (first turn with a photo). `image_router` returns `edit` / `ask` / `other`; `other` → `triage`. New state fields `image_summary`, `previous_intent`; `initial_state` takes both and now builds the text ladder on photo turns too. |
+| `app/prompts.py` | New `IMAGE_SUMMARY_SYSTEM`, `image_summary_messages`, `parse_image_summary`. `IMAGE_ROUTER_SYSTEM` rewritten for three routes; `image_router_messages` takes `summary` and `previous`; `parse_image_route` recognises OTHER. |
+| `app/chat.py` | Stores `chat["image"]["summary"]` and `["last_intent"]`; trace entries for the summary and route; records `image_intent` and `image_summary` in the turn metadata; an OTHER turn is recorded with `MODEL_NAME`. |
+| `app/theme.py` | Trace label for `image_summarizer`; new router label. |
+| `evals/run_image_routing.py` | New: 10-turn live regression conversation; exits 1 on any misroute. |
+
 ## Known limits
 
 - **Temporary storage.** Working folders are in the system temp directory. When it is

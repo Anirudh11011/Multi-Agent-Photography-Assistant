@@ -5,16 +5,32 @@ to `2026-11-19.1` for this feature. As everywhere else in the app, rules go in t
 SystemMessage and untrusted material (the user's words, history, EXIF) goes in tagged
 blocks in the HumanMessage.
 
-## `IMAGE_ROUTER_SYSTEM`: ask or edit?
+## `IMAGE_SUMMARY_SYSTEM`: what is in the photo
 
-Runs on the supervisor model at temperature 0 and returns one word.
+Added in `2026-12-03.1`. Runs once per photo on the vision model. Exactly two plain
+lines: subject and setting, then light, colours and mood, naming things the way a user
+would refer to them later ("the sky", "the road"). `parse_image_summary` strips list
+markers and bold, keeps two lines and clips to 400 characters.
+
+## `IMAGE_ROUTER_SYSTEM`: edit, ask, or something else?
+
+Runs on the supervisor model at temperature 0 and returns one word. Input:
+`<photo_summary>`, `<previous_route>`, `<conversation_history>`, `<latest_message>`.
 
 - **EDIT**: an instruction to change this image ("make it warmer", "crop it square",
   "improve this photo", "a bit brighter still").
-- **ASK**: a question or advice ("how can I make this better next time?").
+- **ASK**: a question or advice about this photo ("how can I make this better next time?").
+- **OTHER**: not about this photo (a new scene, a general question, thanks, off-topic).
+  Test: would it make sense in a new chat with no photo? Routed to `triage`.
 - The hard pair is spelled out: *"How can I improve it?"* is ASK; *"Improve it"* is EDIT.
-- When unclear → ASK. `parse_image_route` also falls back to ASK for any unreadable
-  reply. A wrong ASK costs one more message; a wrong EDIT changes someone's photo.
+- Topic changes: a short follow-up with no new subject takes the same side as
+  `<previous_route>`; naming the photo or something in the summary brings it back.
+- When unclear between ASK and OTHER → ASK. `parse_image_route` also falls back to ASK
+  for any unreadable reply. A wrong ASK costs one more message; a wrong EDIT changes
+  someone's photo.
+
+Why `<previous_route>` exists, and why the summary alone was not enough, is in
+[BUG_IMAGE_CONTEXT_CARRYOVER.md § 5](BUG_IMAGE_CONTEXT_CARRYOVER.md#5-problem-found-while-fixing-the-first-attempt-routed-7-of-8-correctly).
 
 ## `EDIT_PLAN_SYSTEM`: Agent 1, the image analyst
 

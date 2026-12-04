@@ -9,7 +9,10 @@ turn still goes to `triage` and the escalation ladder, untouched.
 START ─ photo attached? ─no──► triage → … (escalation ladder, unchanged)
             │ yes
             ▼
+   [image_summarizer] ── first turn with this photo only
+            ▼
       image_router ──ask──► image_agent ───────────────────────► validate → END
+            │ ──other─► triage → … (escalation ladder, with all its checks)
             │ edit
             ▼
       image_analyst ──no edits / error──────────────────────────► validate
@@ -20,7 +23,8 @@ START ─ photo attached? ─no──► triage → … (escalation ladder, unch
 
 | Node | Model | Job |
 |---|---|---|
-| `image_router` | `SUPERVISOR_MODEL` (gpt-oss-20b, temp 0) | One word: EDIT or ASK. Skipped (always EDIT) when Auto-improve was pressed. Anything unreadable becomes ASK, so a misread never changes the photo. |
+| `image_summarizer` | `VISION_MODEL` | Writes a two-line summary of the photo once; kept on the conversation as `chat["image"]["summary"]` and given to the router on every later turn. A failure leaves it empty and the turn continues. |
+| `image_router` | `SUPERVISOR_MODEL` (gpt-oss-20b, temp 0) | One word: EDIT, ASK or OTHER (not about the photo → `triage`). Sees the photo summary and the previous turn's route. Skipped (always EDIT) when Auto-improve was pressed. Anything unreadable becomes ASK, so a misread never changes the photo. See [BUG_IMAGE_CONTEXT_CARRYOVER.md](BUG_IMAGE_CONTEXT_CARRYOVER.md). |
 | `image_analyst` | `VISION_MODEL` | **Agent 1.** Sees the current version of the photo, its measurements, its EXIF and the tool list. Writes the edit plan. |
 | `image_editor` | `EDITOR_MODEL` (gpt-oss-120b, temp 0) | **Agent 2.** Reads the plan, calls the MCP tools, one per edit. |
 | `image_agent` | `VISION_MODEL` | Unchanged: answers questions about the photo. |

@@ -21,6 +21,7 @@ exactly as before.
 | [USAGE.md](USAGE.md) | What the user sees, with examples |
 | [STORAGE.md](STORAGE.md) | Where conversations and images are stored, intermediate-image pruning, cloud behaviour, planned cleanup |
 | [CHANGES.md](CHANGES.md) | Every file added or changed, settings, dependencies, how it was tested, known limits |
+| [BUG_IMAGE_CONTEXT_CARRYOVER.md](BUG_IMAGE_CONTEXT_CARRYOVER.md) | Bug report: an attached photo hijacked unrelated later questions. Found in system testing; cause, options, fix, verification |
 
 ## At a glance
 
