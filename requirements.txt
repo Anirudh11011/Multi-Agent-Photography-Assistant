@@ -12,8 +12,10 @@ streamlit
 ddgs
 
 # Photo editing: the MCP tool server and the tools it wraps
-mcp
-langchain-mcp-adapters
+# Pinned: mcp 2.x removed mcp.shared.context.RequestContext (still imported by
+# langchain-mcp-adapters 0.3.2) and mcp.server.fastmcp (used by image_tools_server.py).
+mcp>=1.30,<2
+langchain-mcp-adapters==0.3.2
 pillow
 numpy
 opencv-python-headless
