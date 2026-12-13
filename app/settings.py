@@ -38,6 +38,11 @@ MAX_CONTEXT_CHARS = 12000   # budget for attached-file context
 MAX_ATTACHED_CHUNKS = 12
 RECENT_CHAT_LIMIT = 12
 WEB_RESULTS = 5             # DuckDuckGo hits pulled on the final fallback
+# The web search is started in the background as soon as triage has a standalone
+# question (settings / question turns only). The web rung waits at most this long
+# for it; anything slower is treated as a failed search.
+WEB_PREFETCH_TIMEOUT = 15   # seconds
+WEB_PREFETCH_WORKERS = 8    # searches in flight at once, across all sessions
 # Short-term memory: the most recent whole turns that fit this token budget are
 # shown to triage and the answer writer (see sessions.format_history).
 HISTORY_MAX_TOKENS = 1500

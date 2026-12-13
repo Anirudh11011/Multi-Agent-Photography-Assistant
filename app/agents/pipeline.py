@@ -25,6 +25,12 @@ at all:
                   → validate
         ─other→ triage → the ladder above (scope check, graded sources, validate)
 
+The web search does not wait for its turn on the ladder. As soon as triage has
+classified a turn as settings or question, the search for its standalone question
+starts in a background thread, while the attached files and the archive are being
+graded. The web rung then only collects the result; a turn approved earlier
+discards it unread. See TECHNICAL_CHALLENGES.md §13.
+
 "other" is a message not about the photo ("how do I shoot mountains in the
 rain?"). It leaves the image branch and gets the same guardrails as a turn with
 no photo; the photo stays attached for the next turn that is about it.
@@ -36,7 +42,11 @@ Nothing here touches Streamlit; resources.py holds the cached, compiled graph.
 """
 
 import os
+import threading
+import time
+import uuid
 import warnings
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import TypedDict
 
 from langchain_groq import ChatGroq
@@ -47,7 +57,8 @@ from app.agents import prompts as P
 from app.agents.guardrails import check_format, redact_secrets, strip_invented_urls
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
-    WEB_RESULTS, REFUSAL, VISION_MODEL, VISION_TEMPERATURE,
+    WEB_RESULTS, WEB_PREFETCH_TIMEOUT, WEB_PREFETCH_WORKERS,
+    REFUSAL, VISION_MODEL, VISION_TEMPERATURE,
     EDITOR_MODEL, EDIT_MAX_STEPS, IMAGE_MAX_EDGE, IMAGE_JPEG_QUALITY,
 )
 
@@ -73,6 +84,7 @@ class AgentState(TypedDict):
     approved: bool
     verdict: str
     attempts: list       # [(source, verdict), …] across the whole ladder
+    web_prefetch: str    # key of this turn's background web search; "" when none
     analysis_1: str
     final_response: str
     validation: list      # findings from the validate node, shown in the trace
@@ -102,7 +114,7 @@ def initial_state(user_input: str, history: str, attached_context: str,
             "image_url": image_url, "image_exif": image_exif,
             "image_summary": image_summary, "previous_intent": previous_intent,
             "context": "", "source": "", "stages": stages, "stage": 0,
-            "approved": False, "verdict": "", "attempts": [],
+            "approved": False, "verdict": "", "attempts": [], "web_prefetch": "",
             "analysis_1": "", "final_response": "", "validation": [],
             "mode": mode, "edit_dir": edit_dir, "edit_source_id": edit_source_id,
             "image_intent": "", "edit_plan": "", "edited_image_id": "",
@@ -142,6 +154,54 @@ def web_search(query: str) -> str:
         blocks.append(f"[web result: {title}]\n{r.get('href', '')}\n"
                       f"{(r.get('body') or '').strip()}")
     return "\n\n".join(blocks)
+
+
+# ── Web search prefetch ──────────────────────────────────────
+# Searches in flight, by key. Only the key goes into AgentState, so the state stays
+# plain data. One pool and one table for the whole process: the compiled graph is
+# shared by every session. Deliberately not a cache: a result is read at most once,
+# by the turn that started it, and then dropped.
+_prefetch_pool = ThreadPoolExecutor(max_workers=WEB_PREFETCH_WORKERS,
+                                    thread_name_prefix="web-prefetch")
+_prefetched: dict[str, tuple[Future, float]] = {}
+_prefetch_lock = threading.Lock()
+
+
+def start_web_prefetch(query: str) -> str:
+    """Start searching for `query` in the background; returns the key to collect it."""
+    key = uuid.uuid4().hex
+    now = time.monotonic()
+    with _prefetch_lock:
+        # A turn that crashed between triage and the ladder never collects its
+        # search; drop anything far older than any turn could still be waiting.
+        for stale in [k for k, (_, t) in _prefetched.items()
+                      if now - t > 4 * WEB_PREFETCH_TIMEOUT]:
+            del _prefetched[stale]
+        _prefetched[key] = (_prefetch_pool.submit(web_search, query), now)
+    return key
+
+
+def collect_web_prefetch(key: str, query: str) -> str:
+    """The prefetched result for `key`, waiting up to WEB_PREFETCH_TIMEOUT.
+
+    No prefetch under that key (not started, or already swept) → search now.
+    """
+    with _prefetch_lock:
+        entry = _prefetched.pop(key, None) if key else None
+    if entry is None:
+        return web_search(query)
+    try:
+        return entry[0].result(timeout=WEB_PREFETCH_TIMEOUT)
+    except FutureTimeout:
+        return f"__SEARCH_FAILED__ timed out after {WEB_PREFETCH_TIMEOUT}s"
+
+
+def discard_web_prefetch(key: str) -> None:
+    """Forget a search the turn no longer needs. It finishes in the background and
+    its result is dropped unread: never shown, never sent to a model, never stored."""
+    if key:
+        with _prefetch_lock:
+            _prefetched.pop(key, None)
 
 
 def build_graph(vector_store):
@@ -251,6 +311,10 @@ def build_graph(vector_store):
             P.triage_messages(state["user_input"], state.get("history") or "")
         ).content.strip()
         state["kind"], state["question"] = P.parse_triage(reply, state["user_input"])
+        # Only these two kinds climb the ladder; smalltalk and outside never search.
+        # Started now so the search runs while earlier rungs are graded.
+        if state["kind"] in ("settings", "question"):
+            state["web_prefetch"] = start_web_prefetch(state["question"])
         return state
 
     def redirect(state: AgentState) -> AgentState:
@@ -288,8 +352,10 @@ def build_graph(vector_store):
                 f"[built-in guide · relevance {s:.2f}]\n{d.page_content}" for d, s in kept
             )
 
-        else:  # web
-            state["context"] = web_search(state["question"])
+        else:  # web: collect the search triage started
+            state["context"] = collect_web_prefetch(state.get("web_prefetch") or "",
+                                                    state["question"])
+            state["web_prefetch"] = ""
 
         return state
 
@@ -334,6 +400,9 @@ def build_graph(vector_store):
 
     def agent_1(state: AgentState) -> AgentState:
         """Scene brief for the answer writer. Never shown to the user."""
+        # Approved before the web rung: the background search is not needed.
+        discard_web_prefetch(state.get("web_prefetch") or "")
+        state["web_prefetch"] = ""
         state["analysis_1"] = llm.invoke(
             P.scene_messages(state["question"], state["context"])
         ).content
