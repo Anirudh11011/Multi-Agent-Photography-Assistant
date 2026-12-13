@@ -10,8 +10,6 @@ from langchain_community.document_loaders import (
     UnstructuredHTMLLoader,
 )
 
-PERSIST_DIR = "./chroma_langchain_db"
-COLLECTION = "multi_agent_collection"
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
 

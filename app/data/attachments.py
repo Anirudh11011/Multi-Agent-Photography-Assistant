@@ -5,7 +5,6 @@ import io
 import os
 import tempfile
 
-import numpy as np
 import streamlit as st
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from PIL import ExifTags, Image, ImageOps
@@ -13,6 +12,7 @@ from PIL import ExifTags, Image, ImageOps
 from app.imaging import image_ops
 from app.data.loaders import load_file, CHUNK_SIZE, CHUNK_OVERLAP
 from app.data.resources import get_embeddings
+from app.data.search import rank_chunks
 from app.settings import (MAX_CONTEXT_CHARS, MAX_ATTACHED_CHUNKS,
                           IMAGE_MAX_EDGE, IMAGE_JPEG_QUALITY, EDIT_DOWNLOAD_QUALITY)
 
@@ -146,12 +146,11 @@ def build_attached_context(files, question: str) -> str:
     if len(joined) <= MAX_CONTEXT_CHARS:
         return joined
 
+    # Hybrid: meaning (embeddings) and exact terms (BM25), so a model code or a
+    # menu name in the question finds its page even when the wording differs.
     emb = get_embeddings()
-    doc_vecs = np.array(emb.embed_documents(chunks), dtype=np.float32)
-    q_vec = np.array(emb.embed_query(question), dtype=np.float32)
-    doc_vecs /= np.linalg.norm(doc_vecs, axis=1, keepdims=True) + 1e-9
-    q_vec /= np.linalg.norm(q_vec) + 1e-9
-    order = np.argsort(-(doc_vecs @ q_vec))[:MAX_ATTACHED_CHUNKS]
+    order = rank_chunks(chunks, question, emb.embed_documents(chunks),
+                        emb.embed_query(question), MAX_ATTACHED_CHUNKS)
 
     picked, used = [], 0
     for i in order:

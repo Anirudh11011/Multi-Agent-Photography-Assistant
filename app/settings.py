@@ -33,7 +33,12 @@ EDIT_DOWNLOAD_QUALITY = 92
 EDIT_MAX_STEPS = 12
 
 TOP_K = 4
-RELEVANCE_FLOOR = 0.25      # below this, retrieval is treated as a miss
+# Cosine similarity with BAAI/bge-small-en-v1.5, below which a vector hit is a miss.
+# bge scores sit high and close together (unrelated text ≈ 0.45, photography the
+# archive doesn't cover ≈ 0.65–0.70, matching guides ≈ 0.73–0.82), so this is
+# far above the 0.25 the old MiniLM model used. Corpus-specific: re-check after
+# a large ingest. Keyword hits on a model code bypass it (see data/search.py).
+RELEVANCE_FLOOR = 0.72
 MAX_CONTEXT_CHARS = 12000   # budget for attached-file context
 MAX_ATTACHED_CHUNKS = 12
 RECENT_CHAT_LIMIT = 12

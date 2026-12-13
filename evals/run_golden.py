@@ -201,21 +201,13 @@ def main() -> None:
         sys.exit("No GROQ_API_KEY found. Add it to .env first.")
 
     from groq import RateLimitError
-    from langchain_chroma import Chroma
-    from langchain_huggingface import HuggingFaceEmbeddings
-
-    from app.data.loaders import COLLECTION, PERSIST_DIR
+    from app.data.embeddings import open_vector_store
     from app import observability as obs
     from app.agents import prompts as P
     import pipeline_copy as pipeline
 
     obs.configure_langsmith()
-    graph = pipeline.build_graph(Chroma(
-        collection_name=COLLECTION,
-        embedding_function=HuggingFaceEmbeddings(
-            model_name="sentence-transformers/all-MiniLM-L6-v2"),
-        persist_directory=PERSIST_DIR,
-    ))
+    graph = pipeline.build_graph(open_vector_store())
 
     print(f"Running {len(todo)} case(s), prompt version {P.PROMPT_VERSION}\n")
     stored = 0

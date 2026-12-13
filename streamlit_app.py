@@ -10,6 +10,8 @@ This file only wires the page together; the work lives in the app/ package:
     app/agents/pipeline.py             the LangGraph escalation ladder
     app/agents/guardrails.py           deterministic checks on a finished answer
     app/data/loaders.py                document loaders shared with the ingestion CLI
+    app/data/embeddings.py             ONNX embedding model and the archive's vector store
+    app/data/search.py                 hybrid search: BM25 keywords + vectors
     app/data/resources.py              cached embeddings, vector store and compiled graph
     app/data/attachments.py            uploaded files → session-only context; photo → image
     app/data/conversation_store.py     durable transcript store

@@ -10,6 +10,8 @@
 
     data/
         loaders                 document loaders shared with the ingestion CLI
+        embeddings              ONNX embedding model (fastembed) and the archive's vector store
+        search                  hybrid search: BM25 keywords + vectors, fused by rank
         resources               cached embeddings, vector store and compiled graph
         attachments             uploaded files → session-only context
         conversation_store      durable transcript store

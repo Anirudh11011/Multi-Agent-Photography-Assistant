@@ -2,11 +2,12 @@
 from langchain_chroma import Chroma
 from langgraph.graph import StateGraph, MessagesState, START, END
 
-from sentence_transformers import SentenceTransformer
-model = SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from app.data.embeddings import Embedder  # noqa: E402
 vector_store = Chroma(
     collection_name="Multi_agent_collection",
-    embedding_function=model.encode,
+    embedding_function=Embedder(),
     persist_directory="./chroma_langchain_db",
 )
 

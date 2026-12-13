@@ -1,9 +1,9 @@
 langgraph
 langchain_chroma
-sentence-transformers
+# Embeddings on ONNX Runtime (BAAI/bge-small-en-v1.5): no PyTorch.
+fastembed
 langchain-groq
 python-dotenv
-langchain-huggingface
 langchain-community
 langchain-text-splitters
 pypdf

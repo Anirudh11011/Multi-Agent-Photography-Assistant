@@ -3,7 +3,9 @@ from langchain_core.messages import HumanMessage
 from langgraph.graph import StateGraph, START, END
 from typing import TypedDict
 from langchain_chroma import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from app.data.embeddings import Embedder  # noqa: E402
 
 import os
 from dotenv import load_dotenv
@@ -11,8 +13,9 @@ from dotenv import load_dotenv
 load_dotenv()
 groq_api_key = os.getenv("GROQ_API_KEY")
 
-# Initialize embeddings with HuggingFace
-embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+# The app's embedding model (ONNX via fastembed). This legacy demo writes to its own
+# old collection, which the app does not read.
+embeddings = Embedder()
 
 # Initialize Chroma vector store
 vector_store = Chroma(

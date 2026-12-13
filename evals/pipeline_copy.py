@@ -24,6 +24,9 @@ from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, START, END
 
 from app.agents import prompts as P
+# Imported, not copied, like the prompts: retrieval must match the app's archive.
+from app.data.search import ArchiveSearch, label as hit_label
+from app.settings import RELEVANCE_FLOOR
 
 # ── Fixed settings ───────────────────────────────────────────
 MODEL_NAME = "openai/gpt-oss-120b"
@@ -34,7 +37,6 @@ SUPERVISOR_MODEL = "openai/gpt-oss-20b"
 # calibrated to model + temperature — re-check answers if you change either.
 TEMPERATURE = 0.3
 TOP_K = 4
-RELEVANCE_FLOOR = 0.25      # below this, retrieval is treated as a miss
 WEB_RESULTS = 5             # DuckDuckGo hits pulled on the final fallback
 # Short-term memory: the most recent whole turns that fit this token budget.
 HISTORY_MAX_TOKENS = 1500
@@ -175,6 +177,7 @@ def web_search(query: str) -> str:
 
 def build_graph(store):
     """The app's get_graph(), taking the Chroma vector store as an argument."""
+    archive = ArchiveSearch(store)
     llm = ChatGroq(model=MODEL_NAME, api_key=os.getenv("GROQ_API_KEY"),
                    temperature=TEMPERATURE)
     # No max_tokens: the cap counts this model's reasoning tokens, and a verdict
@@ -214,16 +217,12 @@ def build_graph(store):
             state["context"] = (state.get("attached_context") or "").strip()
 
         elif src == "retrieved":
-            # Chroma's relevance score can fall below 0 for unrelated text, which
-            # is exactly the signal we want — silence its range warning.
+            # Hybrid search, as in the app (app/data/search.py).
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", message="Relevance scores must be")
-                hits = store.similarity_search_with_relevance_scores(
-                    state["question"], k=TOP_K, filter={"type": "ingested_document"}
-                )
-            kept = [(d, s) for d, s in hits if s is not None and s >= RELEVANCE_FLOOR]
+                hits = archive.search(state["question"], k=TOP_K, floor=RELEVANCE_FLOOR)
             state["context"] = "\n\n".join(
-                f"[built-in guide · relevance {s:.2f}]\n{d.page_content}" for d, s in kept
+                f"[{hit_label(h)}]\n{h.doc.page_content}" for h in hits
             )
 
         else:  # web

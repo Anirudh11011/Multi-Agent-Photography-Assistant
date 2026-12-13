@@ -7,3 +7,4 @@ chroma_langchain_db/
 .DS_Store
 conversations.db
 *.jsonl
+.cache/

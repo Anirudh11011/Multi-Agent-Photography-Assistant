@@ -54,6 +54,7 @@ from langgraph.graph import StateGraph, START, END
 
 from app.imaging import image_editing as editing
 from app.agents import prompts as P
+from app.data.search import ArchiveSearch, label as hit_label
 from app.agents.guardrails import check_format, redact_secrets, strip_invented_urls
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
@@ -206,6 +207,9 @@ def discard_web_prefetch(key: str) -> None:
 
 def build_graph(vector_store):
     """Compile the ladder over the given vector store."""
+    # Hybrid archive search: vector hits plus BM25 keyword hits. The keyword index
+    # is read from the store now, once, while the graph is compiled.
+    archive = ArchiveSearch(vector_store)
     llm = ChatGroq(model=MODEL_NAME, api_key=os.getenv("GROQ_API_KEY"),
                    temperature=TEMPERATURE)
     # No max_tokens: the cap counts this model's reasoning tokens, and a verdict
@@ -340,16 +344,14 @@ def build_graph(vector_store):
             state["context"] = (state.get("attached_context") or "").strip()
 
         elif src == "retrieved":
-            # Chroma's relevance score can fall below 0 for unrelated text, which
-            # is exactly the signal we want — silence its range warning.
+            # Vector hits at or above the floor, plus keyword hits on a model code,
+            # fused by rank (data/search.py). A cosine score can fall below 0 for
+            # unrelated text; silence LangChain's range warning about it.
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", message="Relevance scores must be")
-                hits = vector_store.similarity_search_with_relevance_scores(
-                    state["question"], k=TOP_K, filter={"type": "ingested_document"}
-                )
-            kept = [(d, s) for d, s in hits if s is not None and s >= RELEVANCE_FLOOR]
+                hits = archive.search(state["question"], k=TOP_K, floor=RELEVANCE_FLOOR)
             state["context"] = "\n\n".join(
-                f"[built-in guide · relevance {s:.2f}]\n{d.page_content}" for d, s in kept
+                f"[{hit_label(h)}]\n{h.doc.page_content}" for h in hits
             )
 
         else:  # web: collect the search triage started
@@ -368,7 +370,8 @@ def build_graph(vector_store):
             state["approved"] = False
             state["verdict"] = {
                 "attached": "The attached files yielded no usable text.",
-                "retrieved": "Nothing in the archive scored above the relevance floor.",
+                "retrieved": "Nothing in the archive scored above the relevance floor "
+                             "or matched a model code in the question.",
                 "web": "The web search returned nothing.",
                 "none": "No sources left to try.",
             }.get(src, "No context available.")

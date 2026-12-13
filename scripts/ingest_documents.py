@@ -5,7 +5,9 @@ Usage:
     python scripts/ingest_documents.py path/to/folder
     python scripts/ingest_documents.py --reset         # wipe the collection first
 
-Run from the project folder: the vector store path is relative to it.
+The store lives in chroma_langchain_db/ in the project folder, in the current
+embedding model's collection (app/data/embeddings.py). Restart the app afterwards:
+its keyword index is built from the archive when the app starts.
 """
 
 import argparse
@@ -13,16 +15,15 @@ import hashlib
 import os
 import sys
 
-from langchain_chroma import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Make the app package importable when run as `python scripts/ingest_documents.py`.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.data.loaders import (  # noqa: E402  (after the path fix)
-    load_file, COLLECTION, PERSIST_DIR, CHUNK_SIZE, CHUNK_OVERLAP,
+    load_file, CHUNK_SIZE, CHUNK_OVERLAP,
 )
+from app.data.embeddings import COLLECTION, open_vector_store  # noqa: E402
 
 DOCS_DIR = "./documents"
 
@@ -57,14 +58,7 @@ def main():
     if not os.path.isdir(folder):
         sys.exit(f"Folder not found: {folder}")
 
-    embeddings = HuggingFaceEmbeddings(
-        model_name="sentence-transformers/all-MiniLM-L6-v2"
-    )
-    vector_store = Chroma(
-        collection_name=COLLECTION,
-        embedding_function=embeddings,
-        persist_directory=PERSIST_DIR,
-    )
+    vector_store = open_vector_store()
 
     if args.reset:
         vector_store.reset_collection()
