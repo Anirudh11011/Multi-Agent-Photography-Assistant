@@ -4,16 +4,16 @@ import time
 
 import streamlit as st
 
-from app import theme as ui
-from app import conversation_store as store
+from app.ui import theme as ui
+from app.data import conversation_store as store
 from app import observability as obs
-from app import prompts as P
-from app import image_editing as editing
-from app.attachments import (build_attached_context, prepare_image,
+from app.agents import prompts as P
+from app.imaging import image_editing as editing
+from app.data.attachments import (build_attached_context, prepare_image,
                              working_download, working_preview)
-from app.pipeline import initial_state
-from app.resources import get_graph
-from app.sessions import add_turn, format_history, session_user_id, turn_count, turns
+from app.agents.pipeline import initial_state
+from app.data.resources import get_graph
+from app.ui.sessions import add_turn, format_history, session_user_id, turn_count, turns
 from app.settings import EDIT_MAX_EDGE, MODEL_NAME, TEMPERATURE, VISION_MODEL
 
 SOURCE_BADGE = {

@@ -204,9 +204,9 @@ def main() -> None:
     from langchain_chroma import Chroma
     from langchain_huggingface import HuggingFaceEmbeddings
 
-    from app.loaders import COLLECTION, PERSIST_DIR
+    from app.data.loaders import COLLECTION, PERSIST_DIR
     from app import observability as obs
-    from app import prompts as P
+    from app.agents import prompts as P
     import pipeline_copy as pipeline
 
     obs.configure_langsmith()

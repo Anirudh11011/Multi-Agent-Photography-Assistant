@@ -22,7 +22,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-ASSET_DIR = Path(__file__).parent.parent / "assets" / "cameras"
+ASSET_DIR = Path(__file__).resolve().parents[2] / "assets" / "cameras"
 REGISTRY = ASSET_DIR / "cameras.json"
 # Exact case matters on Linux, where the app is deployed.
 IMAGE_DIR = ASSET_DIR / "Images"

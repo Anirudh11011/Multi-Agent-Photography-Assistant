@@ -4,8 +4,8 @@ import time
 
 import streamlit as st
 
-from app import sessions
-from app import theme as ui
+from app.ui import sessions
+from app.ui import theme as ui
 from app.settings import RECENT_CHAT_LIMIT
 
 

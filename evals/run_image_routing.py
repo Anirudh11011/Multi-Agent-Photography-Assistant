@@ -23,10 +23,10 @@ load_dotenv(ROOT / ".env")
 
 from langchain_core.chat_history import InMemoryChatMessageHistory
 from langchain_core.messages import AIMessage, HumanMessage
-from app import image_editing as editing
-from app.attachments import prepare_image
-from app.pipeline import build_graph, initial_state
-from app.sessions import format_history
+from app.imaging import image_editing as editing
+from app.data.attachments import prepare_image
+from app.agents.pipeline import build_graph, initial_state
+from app.ui.sessions import format_history
 from app.settings import EDIT_MAX_EDGE
 
 

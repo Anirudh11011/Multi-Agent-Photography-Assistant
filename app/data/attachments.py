@@ -10,9 +10,9 @@ import streamlit as st
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from PIL import ExifTags, Image, ImageOps
 
-from app import image_ops
-from app.loaders import load_file, CHUNK_SIZE, CHUNK_OVERLAP
-from app.resources import get_embeddings
+from app.imaging import image_ops
+from app.data.loaders import load_file, CHUNK_SIZE, CHUNK_OVERLAP
+from app.data.resources import get_embeddings
 from app.settings import (MAX_CONTEXT_CHARS, MAX_ATTACHED_CHUNKS,
                           IMAGE_MAX_EDGE, IMAGE_JPEG_QUALITY, EDIT_DOWNLOAD_QUALITY)
 

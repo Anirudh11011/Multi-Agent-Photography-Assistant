@@ -26,10 +26,10 @@ from langchain_core.messages import ToolMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 
-from app import image_ops as ops
-from app import prompts as P
+from app.imaging import image_ops as ops
+from app.agents import prompts as P
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 WORK_ROOT = Path(tempfile.gettempdir()) / "shutteraide-edits"
 SERVER = "photo-editor"
 _ID = re.compile(r"[0-9a-f]{12}")
@@ -89,7 +89,7 @@ def _client(folder: str | Path) -> MultiServerMCPClient:
     return MultiServerMCPClient({SERVER: {
         "transport": "stdio",
         "command": sys.executable,
-        "args": ["-m", "app.image_tools_server"],
+        "args": ["-m", "app.imaging.image_tools_server"],
         "cwd": str(PROJECT_ROOT),
         "env": {"PHOTO_EDIT_WORKDIR": str(folder)},
     }})

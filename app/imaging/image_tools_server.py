@@ -2,7 +2,7 @@
 
 Run over stdio by image_editing.py:
 
-    python -m app.image_tools_server      (PHOTO_EDIT_WORKDIR=<folder>)
+    python -m app.imaging.image_tools_server      (PHOTO_EDIT_WORKDIR=<folder>)
 
 A deliberately small set: the standard edits of a raw converter's basic panel.
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from app import image_ops as ops
+from app.imaging import image_ops as ops
 
 WORKDIR = Path(os.environ.get("PHOTO_EDIT_WORKDIR", ".")).resolve()
 _ID = re.compile(r"^[0-9a-f]{12}$")

@@ -16,7 +16,7 @@ from langchain_core.chat_history import BaseChatMessageHistory, InMemoryChatMess
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.messages.utils import count_tokens_approximately, trim_messages
 
-from app import conversation_store as store
+from app.data import conversation_store as store
 from app import observability as obs
 from app.settings import HISTORY_ANSWER_CHARS, HISTORY_MAX_TOKENS
 

@@ -24,7 +24,7 @@ load_dotenv()
 # Make the app package importable when run as `python scripts/export_conversations.py`.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import conversation_store as store  # noqa: E402  (after load_dotenv)
+from app.data import conversation_store as store  # noqa: E402  (after load_dotenv)
 from app import observability as obs  # noqa: E402
 
 

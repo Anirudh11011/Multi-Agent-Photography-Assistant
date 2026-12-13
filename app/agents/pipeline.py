@@ -42,9 +42,9 @@ from typing import TypedDict
 from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, START, END
 
-from app import image_editing as editing
-from app import prompts as P
-from app.guardrails import check_format, redact_secrets, strip_invented_urls
+from app.imaging import image_editing as editing
+from app.agents import prompts as P
+from app.agents.guardrails import check_format, redact_secrets, strip_invented_urls
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
     WEB_RESULTS, REFUSAL, VISION_MODEL, VISION_TEMPERATURE,

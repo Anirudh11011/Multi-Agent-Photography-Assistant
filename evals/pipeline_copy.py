@@ -3,7 +3,7 @@
 Everything below is copied from the app (settings.py, guardrails.py, pipeline.py, sessions.py): the fixed settings, the output
 checks, the graph and format_history. The only changes are that the Streamlit
 caching decorators are gone and the graph takes the vector store as an argument.
-Prompts are NOT copied; they are imported from app/prompts.py, so prompt edits reach
+Prompts are NOT copied; they are imported from app/agents/prompts.py, so prompt edits reach
 the tests on their own.
 
 This is a copy, so it does not follow the app. If you change the graph, a setting
@@ -23,7 +23,7 @@ from langchain_core.messages.utils import count_tokens_approximately, trim_messa
 from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, START, END
 
-from app import prompts as P
+from app.agents import prompts as P
 
 # ── Fixed settings ───────────────────────────────────────────
 MODEL_NAME = "openai/gpt-oss-120b"

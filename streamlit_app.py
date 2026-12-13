@@ -5,21 +5,21 @@ Run with:
 
 This file only wires the page together; the work lives in the app/ package:
 
-    app/settings.py            fixed model, retrieval and history settings
-    app/prompts.py             every prompt (see Documentation/PROMPTS.md)
-    app/pipeline.py            the LangGraph escalation ladder
-    app/guardrails.py          deterministic checks on a finished answer
-    app/loaders.py             document loaders shared with the ingestion CLI
-    app/resources.py           cached embeddings, vector store and compiled graph
-    app/attachments.py         uploaded files → session-only context; photo → image
-    app/conversation_store.py  durable transcript store
-    app/observability.py       LangSmith tracing
-    app/sessions.py            chat sessions held in st.session_state
-    app/theme.py               all styling and layout helpers
-    app/camera_images.py       camera photos for the side panel
-    app/sidebar.py             new conversation, recent chats
-    app/composer.py            input bar with the "+" menu (doc and image upload)
-    app/chat.py                rendering past turns and answering a new one
+    app/settings.py                    fixed model, retrieval and history settings
+    app/agents/prompts.py              every prompt (see Documentation/PROMPTS.md)
+    app/agents/pipeline.py             the LangGraph escalation ladder
+    app/agents/guardrails.py           deterministic checks on a finished answer
+    app/data/loaders.py                document loaders shared with the ingestion CLI
+    app/data/resources.py              cached embeddings, vector store and compiled graph
+    app/data/attachments.py            uploaded files → session-only context; photo → image
+    app/data/conversation_store.py     durable transcript store
+    app/observability.py               LangSmith tracing
+    app/ui/sessions.py                 chat sessions held in st.session_state
+    app/ui/theme.py                    all styling and layout helpers
+    app/ui/camera_images.py            camera photos for the side panel
+    app/ui/sidebar.py                  new conversation, recent chats
+    app/ui/composer.py                 input bar with the "+" menu (doc and image upload)
+    app/ui/chat.py                     rendering past turns and answering a new one
 
 Command-line tools are in scripts/; the pipeline tests are in evals/.
 """
@@ -29,12 +29,12 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
-from app import camera_images as cams
-from app import conversation_store as store
 from app import observability as obs
-from app import theme as ui
-from app import chat as chat_view, composer, sessions, sidebar
-from app.resources import log_operator_notices
+from app.data import conversation_store as store
+from app.ui import camera_images as cams
+from app.ui import theme as ui
+from app.ui import chat as chat_view, composer, sessions, sidebar
+from app.data.resources import log_operator_notices
 
 load_dotenv()
 

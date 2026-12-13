@@ -15,8 +15,8 @@ next edit will start from.
 
 import streamlit as st
 
-from app.attachments import FILE_TYPES, prepare_image, working_preview
-from app.image_editing import exists, image_path
+from app.data.attachments import FILE_TYPES, prepare_image, working_preview
+from app.imaging.image_editing import exists, image_path
 from app.settings import IMAGE_TYPES
 
 PLACEHOLDER = "Describe your scene and camera"

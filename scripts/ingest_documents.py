@@ -20,7 +20,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 # Make the app package importable when run as `python scripts/ingest_documents.py`.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.loaders import (  # noqa: E402  (after the path fix)
+from app.data.loaders import (  # noqa: E402  (after the path fix)
     load_file, COLLECTION, PERSIST_DIR, CHUNK_SIZE, CHUNK_OVERLAP,
 )
 
