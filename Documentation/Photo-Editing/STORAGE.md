@@ -17,7 +17,7 @@ file name and, for edit turns, the text of the edit plan.
 
 ## 1. Conversation transcript (database)
 
-Unchanged by this feature. `app/conversation_store.py` writes every turn:
+Unchanged by this feature. `app/data/conversation_store.py` writes every turn:
 
 | Table | One row per | Holds |
 |---|---|---|

@@ -47,7 +47,7 @@ supervisor→gather_context edge would cycle forever.
 MODEL_NAME = "openai/gpt-oss-120b"
 TEMPERATURE = 0.3
 TOP_K = 4
-RELEVANCE_FLOOR = 0.25      # below this, retrieval is treated as a miss
+RELEVANCE_FLOOR = 0.72      # cosine, bge-small-en-v1.5; see ARCHITECTURE.md
 MAX_CONTEXT_CHARS = 12000   # budget for attached-file context
 MAX_ATTACHED_CHUNKS = 12
 RECENT_CHAT_LIMIT = 12
@@ -81,14 +81,11 @@ def gather_context(state: AgentState) -> AgentState:
         state["context"] = (state.get("attached_context") or "").strip()
 
     elif src == "retrieved":
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Relevance scores must be")
-            hits = store.similarity_search_with_relevance_scores(
-                state["user_input"], k=TOP_K, filter={"type": "ingested_document"}
-            )
-        kept = [(d, s) for d, s in hits if s is not None and s >= RELEVANCE_FLOOR]
+        # Hybrid: vector hits ≥ RELEVANCE_FLOOR, plus BM25 hits on a model code,
+        # fused by Reciprocal Rank Fusion (app/data/search.py)
+        hits = archive.search(state["question"], k=TOP_K, floor=RELEVANCE_FLOOR)
         state["context"] = "\n\n".join(
-            f"[relevance {s:.2f}]\n{d.page_content}" for d, s in kept
+            f"[{hit_label(h)}]\n{h.doc.page_content}" for h in hits
         )
 
     else:  # web
@@ -106,8 +103,10 @@ agent outputs written by the legacy CLI. Without
 include the chatbot's own past chatter.
 
 **Why the scores are embedded in the text**: each kept chunk is prefixed with
-`[relevance 0.43]`, so the Agent trace in the UI shows exactly how strong each match
-was — the fastest way to tell whether `RELEVANCE_FLOOR` is set sensibly.
+`[built-in guide · relevance 0.75 · keywords: a7, sony]`. The Agent trace in the UI
+then shows how strong each vector match was and which query terms it shared. A hit
+with keywords but no relevance was found by keyword search alone. This is the
+fastest way to tell whether `RELEVANCE_FLOOR` is set sensibly.
 
 ---
 
@@ -297,9 +296,11 @@ if len(joined) <= MAX_CONTEXT_CHARS:
 # otherwise: embed, cosine-rank against the question, take the best that fit
 ```
 
-Small attachments are used whole. Large ones are embedded with the same MiniLM model,
-cosine-ranked against the question in NumPy, and the top `MAX_ATTACHED_CHUNKS` are
-taken within the character budget. Each block keeps a `[filename]` label so the agents
+Small attachments are used whole. Large ones are ranked two ways against the question:
+cosine similarity with the same bge-small embedding model, and BM25 keyword search.
+The two orders are fused by Reciprocal Rank Fusion (`search.rank_chunks`). The top
+`MAX_ATTACHED_CHUNKS` are then taken within the character budget. There is no floor:
+the user attached the file on purpose. Each block keeps a `[filename]` label so the agents
 can attribute a setting to the file it came from.
 
 **Nothing here touches ChromaDB.** Attachments are session context, not archive
@@ -309,7 +310,7 @@ material — close the browser tab and they are gone.
 
 ## 12. Chat Sessions
 
-**File**: `app/sessions.py`
+**File**: `app/ui/sessions.py`
 
 ```python
 def new_chat() -> str:
@@ -577,17 +578,17 @@ measure of your knowledge base — the raw collection count includes legacy chat
 
 ## 18. Embedding Model
 
-**Model**: `sentence-transformers/all-MiniLM-L6-v2`
-**Provider**: HuggingFace
+**Model**: `BAAI/bge-small-en-v1.5`
+**Provider**: fastembed (ONNX Runtime). No PyTorch.
 **Purpose**: 384-dimensional vectors for ingestion, retrieval, and attachment ranking
 
 ```python
-@st.cache_resource(show_spinner="Loading the embedding model…")
+@st.cache_resource(show_spinner="Loading the embedding model")
 def get_embeddings():
-    return HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+    return Embedder()          # app/data/embeddings.py
 ```
 
-Small and fast (~22MB), runs on CPU. The `@st.cache_resource` decorator means it loads
+About 67 MB, runs on CPU, downloaded once into `.cache/fastembed/`. The `@st.cache_resource` decorator means it loads
 once per server, not once per question. Ingestion and query **must** use the same model.
 
 ---

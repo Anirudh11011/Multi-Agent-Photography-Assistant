@@ -6,7 +6,7 @@ Run with:
 This file only wires the page together; the work lives in the app/ package:
 
     app/settings.py                    fixed model, retrieval and history settings
-    app/agents/prompts.py              every prompt (see Documentation/PROMPTS.md)
+    app/agents/prompts.py              every prompt (see Documentation/Architecture/PROMPTS.md)
     app/agents/pipeline.py             the LangGraph escalation ladder
     app/agents/guardrails.py           deterministic checks on a finished answer
     app/data/loaders.py                document loaders shared with the ingestion CLI

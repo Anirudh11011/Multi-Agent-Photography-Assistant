@@ -6,22 +6,22 @@ Branch: `Image-Analysis`. `main` is untouched.
 
 | File | Purpose |
 |---|---|
-| `app/image_ops.py` | Pillow/OpenCV edit functions, I/O, measurements |
-| `app/image_tools_server.py` | FastMCP server exposing the edits as tools (stdio) |
-| `app/image_editing.py` | Working folders, MCP client, tool catalog, Agent 2's tool-calling loop |
+| `app/imaging/image_ops.py` | Pillow/OpenCV edit functions, I/O, measurements |
+| `app/imaging/image_tools_server.py` | FastMCP server exposing the edits as tools (stdio) |
+| `app/imaging/image_editing.py` | Working folders, MCP client, tool catalog, Agent 2's tool-calling loop |
 | `Documentation/Photo-Editing/*` | This documentation |
 
 ## Changed files
 
 | File | Change |
 |---|---|
-| `app/pipeline.py` | New nodes `image_router`, `image_analyst`, `image_editor`; `route_start` now goes to `image_router` for photo turns; new state fields `mode`, `edit_dir`, `edit_source_id`, `image_intent`, `edit_plan`, `edited_image_id`, `edit_log`; `initial_state` takes `mode`, `edit_dir`, `edit_source_id`; new `edit_answer`. |
-| `app/prompts.py` | `IMAGE_ROUTER_SYSTEM`, `EDIT_PLAN_SYSTEM`, `EDITOR_SYSTEM`; builders `image_router_messages`, `edit_plan_messages`, `editor_messages`; parsers `parse_image_route`, `parse_edit_plan`. `PROMPT_VERSION` → `2026-11-19.1`. |
+| `app/agents/pipeline.py` | New nodes `image_router`, `image_analyst`, `image_editor`; `route_start` now goes to `image_router` for photo turns; new state fields `mode`, `edit_dir`, `edit_source_id`, `image_intent`, `edit_plan`, `edited_image_id`, `edit_log`; `initial_state` takes `mode`, `edit_dir`, `edit_source_id`; new `edit_answer`. |
+| `app/agents/prompts.py` | `IMAGE_ROUTER_SYSTEM`, `EDIT_PLAN_SYSTEM`, `EDITOR_SYSTEM`; builders `image_router_messages`, `edit_plan_messages`, `editor_messages`; parsers `parse_image_route`, `parse_edit_plan`. `PROMPT_VERSION` → `2026-11-19.1`. |
 | `app/settings.py` | `EDITOR_MODEL`, `EDIT_MAX_EDGE`, `EDIT_DOWNLOAD_QUALITY`, `EDIT_MAX_STEPS`. |
-| `app/composer.py` | Auto-improve and Reset-to-original buttons; edited thumbnail; `render()` now returns `(docs, prompt, mode)`. |
-| `app/chat.py` | `_working_copy`, `_show_edit` (before/after + download); `answer_turn(..., mode=)`; trace entries for the new nodes; the turn records `edit`, `edit_mode`, `edit_plan`. |
-| `app/attachments.py` | Cached `working_preview` and `working_download`. |
-| `app/theme.py` | Trace labels for the three new nodes. |
+| `app/ui/composer.py` | Auto-improve and Reset-to-original buttons; edited thumbnail; `render()` now returns `(docs, prompt, mode)`. |
+| `app/ui/chat.py` | `_working_copy`, `_show_edit` (before/after + download); `answer_turn(..., mode=)`; trace entries for the new nodes; the turn records `edit`, `edit_mode`, `edit_plan`. |
+| `app/data/attachments.py` | Cached `working_preview` and `working_download`. |
+| `app/ui/theme.py` | Trace labels for the three new nodes. |
 | `streamlit_app.py` | Passes `mode` from the composer to `answer_turn`. |
 | `requirements.txt` | `mcp`, `langchain-mcp-adapters`, `pillow`, `numpy`, `opencv-python-headless`. |
 
@@ -62,7 +62,7 @@ in the temporary working folder.
 
 | File | Change |
 |---|---|
-| `app/image_editing.py` | New `prune_intermediates`; `run_editor` snapshots the folder before the run, deletes every image the run created except the final one, and rewrites the final image's sidecar to point at the run's start image. |
+| `app/imaging/image_editing.py` | New `prune_intermediates`; `run_editor` snapshots the folder before the run, deletes every image the run created except the final one, and rewrites the final image's sidecar to point at the run's start image. |
 | `Documentation/Photo-Editing/STORAGE.md` | New: storage map, before/after of pruning, cloud behaviour, planned cleanup on leave. |
 
 Tested against Groq with two requests in a row (3 tool calls, then 2): after each run
@@ -76,10 +76,10 @@ Fixes the bug in [BUG_IMAGE_CONTEXT_CARRYOVER.md](BUG_IMAGE_CONTEXT_CARRYOVER.md
 
 | File | Change |
 |---|---|
-| `app/pipeline.py` | New `image_summarizer` node (first turn with a photo). `image_router` returns `edit` / `ask` / `other`; `other` → `triage`. New state fields `image_summary`, `previous_intent`; `initial_state` takes both and now builds the text ladder on photo turns too. |
-| `app/prompts.py` | New `IMAGE_SUMMARY_SYSTEM`, `image_summary_messages`, `parse_image_summary`. `IMAGE_ROUTER_SYSTEM` rewritten for three routes; `image_router_messages` takes `summary` and `previous`; `parse_image_route` recognises OTHER. |
-| `app/chat.py` | Stores `chat["image"]["summary"]` and `["last_intent"]`; trace entries for the summary and route; records `image_intent` and `image_summary` in the turn metadata; an OTHER turn is recorded with `MODEL_NAME`. |
-| `app/theme.py` | Trace label for `image_summarizer`; new router label. |
+| `app/agents/pipeline.py` | New `image_summarizer` node (first turn with a photo). `image_router` returns `edit` / `ask` / `other`; `other` → `triage`. New state fields `image_summary`, `previous_intent`; `initial_state` takes both and now builds the text ladder on photo turns too. |
+| `app/agents/prompts.py` | New `IMAGE_SUMMARY_SYSTEM`, `image_summary_messages`, `parse_image_summary`. `IMAGE_ROUTER_SYSTEM` rewritten for three routes; `image_router_messages` takes `summary` and `previous`; `parse_image_route` recognises OTHER. |
+| `app/ui/chat.py` | Stores `chat["image"]["summary"]` and `["last_intent"]`; trace entries for the summary and route; records `image_intent` and `image_summary` in the turn metadata; an OTHER turn is recorded with `MODEL_NAME`. |
+| `app/ui/theme.py` | Trace label for `image_summarizer`; new router label. |
 | `evals/run_image_routing.py` | New: 10-turn live regression conversation; exits 1 on any misroute. |
 
 ## Known limits

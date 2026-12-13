@@ -1,6 +1,6 @@
 # Photo Editing: Prompts
 
-All three prompts are in `app/prompts.py` under "Photo editing". `PROMPT_VERSION` was bumped
+All three prompts are in `app/agents/prompts.py` under "Photo editing". `PROMPT_VERSION` was bumped
 to `2026-11-19.1` for this feature. As everywhere else in the app, rules go in the
 SystemMessage and untrusted material (the user's words, history, EXIF) goes in tagged
 blocks in the HumanMessage.

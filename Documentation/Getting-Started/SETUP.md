@@ -17,9 +17,8 @@ pip install -r requirements.txt
 - `streamlit` - Web UI
 - `langchain-groq` - Groq LLM integration
 - `langgraph` - Agent workflow orchestration
-- `sentence-transformers` - Embedding model
+- `fastembed` - Embedding model (`BAAI/bge-small-en-v1.5`) on ONNX Runtime; no PyTorch
 - `langchain-chroma` - ChromaDB vector store
-- `langchain-huggingface` - HuggingFace embeddings
 - `python-dotenv` - Environment variable management
 - `ddgs` - DuckDuckGo search for the web fallback
 

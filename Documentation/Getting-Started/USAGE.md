@@ -145,35 +145,33 @@ escalate to web or refuse.
 Useful for debugging what the agents will actually see.
 
 ```python
-from langchain_chroma import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
+from app.data.embeddings import open_vector_store
+from app.data.search import ArchiveSearch, label
+from app.settings import RELEVANCE_FLOOR
 
-embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-vector_store = Chroma(
-    collection_name="multi_agent_collection",
-    embedding_function=embeddings,
-    persist_directory="./chroma_langchain_db",
-)
+store = open_vector_store()
+archive = ArchiveSearch(store)
+query = "R5 white balance"
 
-query = "sunset at beach, sony camera"
-
-# Exactly what the retrieved rung does
-hits = vector_store.similarity_search_with_relevance_scores(
-    query, k=4, filter={"type": "ingested_document"})
-for doc, score in hits:
+# Raw vector scores (cosine similarity)
+for doc, score in store.similarity_search_with_relevance_scores(
+        query, k=4, filter={"type": "ingested_document"}):
     print(f"{score:.3f}  {doc.metadata['source']:30}  {doc.page_content[:70]}")
+
+# Exactly what the retrieved rung does: hybrid vector + keyword search
+for hit in archive.search(query, k=4, floor=RELEVANCE_FLOOR):
+    print(label(hit), "|", hit.doc.page_content[:70])
 ```
 
-**Higher score = closer match** (note this is the inverse of raw distance). Measured
-against a two-document corpus:
+**Higher score = closer match.** Measured against the two-chunk corpus:
 
 ```
- 0.433  sample_notes.txt        The Sony A7 IV is a full-frame mirrorless camera...
- 0.203  canon_r5_notes.txt      Canon EOS R5 landscape guide...
--0.264  (off-topic query)       …scores go negative for unrelated text
+ 0.609  canon_r5_notes.txt      Canon EOS R5 landscape guide...   (below the floor)
+ → built-in guide · keywords: balance, r5, white                   (kept: model code r5)
 ```
 
-Scores below `RELEVANCE_FLOOR` (0.25) are dropped before the supervisor ever sees them.
+Vector hits below `RELEVANCE_FLOOR` (0.72) are dropped before the supervisor sees
+them, unless keyword search matched a model code from the question.
 
 ### Seeing what is actually retrievable
 
@@ -183,7 +181,7 @@ CLI, which are filtered out of retrieval. Count only real documents:
 ```python
 import chromadb
 col = chromadb.PersistentClient(path="./chroma_langchain_db") \
-              .get_collection("multi_agent_collection")
+              .get_collection("guides_bge_small_en_v1_5")
 r = col.get(where={"type": "ingested_document"}, include=["metadatas", "documents"])
 print(len(r["documents"]), "retrievable chunks")
 for m, d in zip(r["metadatas"], r["documents"]):
@@ -201,7 +199,7 @@ The two gates catch different failures. Tune them separately.
 `streamlit_app.py`, line 51:
 
 ```python
-RELEVANCE_FLOOR = 0.25
+RELEVANCE_FLOOR = 0.72
 ```
 
 - **Too high** → good chunks are discarded and everything escalates to the web
@@ -305,7 +303,7 @@ on error so a failure degrades to a refusal instead of crashing.
 
 ## Modifying Agent Behavior
 
-All prompt text is in `prompts.py`. Read [PROMPTS.md](PROMPTS.md) first: it explains
+All prompt text is in `prompts.py`. Read [PROMPTS.md](../Architecture/PROMPTS.md) first: it explains
 the structure every prompt follows and what to re-test after a change.
 
 | To change… | Edit |

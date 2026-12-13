@@ -3,7 +3,7 @@
 How ShutterAide's prompts are written, why, and what changed in the September 2026
 rewrite. Read this before editing any prompt text.
 
-All prompt text lives in [`prompts.py`](../prompts.py). `streamlit_app.py` only calls the
+All prompt text lives in `prompts.py`. `streamlit_app.py` only calls the
 builder functions; it contains no prompt wording.
 
 ---
@@ -140,7 +140,7 @@ open.
 ## The image analyst
 
 Added in `PROMPT_VERSION` `2026-11-09.1`. The prompt is `IMAGE_SYSTEM` in
-[`prompts.py`](../app/prompts.py), and its message builder is `image_messages()`.
+[`prompts.py`](../../app/agents/prompts.py), and its message builder is `image_messages()`.
 
 ### When it runs
 

@@ -6,7 +6,7 @@
 | **Found in** | System testing (end-to-end, through the Streamlit UI), by exploratory testing |
 | **Defect type** | Conversation-state carry-over and routing logic |
 | **Severity** | Medium: the answer was usable, but only because the model recovered |
-| **Area** | `app/pipeline.py` (image branch routing), `app/prompts.py` (`IMAGE_ROUTER_SYSTEM`), `app/chat.py` |
+| **Area** | `app/agents/pipeline.py` (image branch routing), `app/agents/prompts.py` (`IMAGE_ROUTER_SYSTEM`), `app/ui/chat.py` |
 | **Regression test** | `evals/run_image_routing.py` |
 
 ---
@@ -116,13 +116,13 @@ START ─ photo attached? ─no──► triage → … (text ladder)
 
 | Change | Where |
 |---|---|
-| New `image_summarizer` node. A vision call writes two lines (line 1 subject and setting, line 2 light, colours, mood). It runs only when the conversation's photo has no summary yet. If it fails, the turn continues without one. | `app/pipeline.py`, `IMAGE_SUMMARY_SYSTEM` / `image_summary_messages` / `parse_image_summary` in `app/prompts.py` |
-| The summary is stored as `chat["image"]["summary"]`, per conversation. A new upload replaces `chat["image"]`, so a new photo gets a new summary. It is also recorded in the turn metadata in `conversations.db`. | `app/chat.py` |
+| New `image_summarizer` node. A vision call writes two lines (line 1 subject and setting, line 2 light, colours, mood). It runs only when the conversation's photo has no summary yet. If it fails, the turn continues without one. | `app/agents/pipeline.py`, `IMAGE_SUMMARY_SYSTEM` / `image_summary_messages` / `parse_image_summary` in `app/agents/prompts.py` |
+| The summary is stored as `chat["image"]["summary"]`, per conversation. A new upload replaces `chat["image"]`, so a new photo gets a new summary. It is also recorded in the turn metadata in `conversations.db`. | `app/ui/chat.py` |
 | The router answers **EDIT, ASK or OTHER**. It receives `<photo_summary>`, `<previous_route>`, the history and the message. | `IMAGE_ROUTER_SYSTEM`, `image_router_messages`, `parse_image_route` |
 | `OTHER` → `triage`. The text ladder's stages are now built on photo turns too, so an `OTHER` turn has sources to climb. | `route_after_image_router`, `initial_state` |
-| The previous turn's route is kept as `chat["image"]["last_intent"]` and passed to the router as `<previous_route>`. | `app/chat.py`, `previous_intent` in `AgentState` |
+| The previous turn's route is kept as `chat["image"]["last_intent"]` and passed to the router as `<previous_route>`. | `app/ui/chat.py`, `previous_intent` in `AgentState` |
 | An `EDIT` with no working copy is downgraded to `ASK` after the router call, so `OTHER` is still detected in that case. | `image_router` |
-| Trace labels show the summary and the route in plain words. A turn routed `OTHER` is recorded with the text model, not the vision model. | `app/chat.py`, `app/theme.py` |
+| Trace labels show the summary and the route in plain words. A turn routed `OTHER` is recorded with the text model, not the vision model. | `app/ui/chat.py`, `app/ui/theme.py` |
 
 Unreadable router output still becomes `ASK`. A misread never edits the photo and never
 drops photo context the user wanted.

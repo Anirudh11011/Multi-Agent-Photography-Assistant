@@ -2,7 +2,7 @@
 
 ## The graph
 
-The editing branch hangs off the existing image branch in `app/pipeline.py`. A text-only
+The editing branch hangs off the existing image branch in `app/agents/pipeline.py`. A text-only
 turn still goes to `triage` and the escalation ladder, untouched.
 
 ```
@@ -63,7 +63,7 @@ are told to the user; they are never pretended.
 
 ### Agent 2: image editor (acts, never sees)
 
-A tool-calling loop in `app/image_editing.py` (`_edit`), written by hand rather than
+A tool-calling loop in `app/imaging/image_editing.py` (`_edit`), written by hand rather than
 with a prebuilt agent so every call can be logged for the trace:
 
 1. Start the MCP server, load its tools, `bind_tools` them to the editor model.
@@ -115,13 +115,13 @@ Consequences:
 
 | File | Role |
 |---|---|
-| `app/image_ops.py` | The edits as plain functions on float32 RGB arrays, plus I/O and measurement. No MCP, no Streamlit; easy to unit-test. |
-| `app/image_tools_server.py` | The MCP server (FastMCP, stdio). Thin wrappers over `image_ops`, the id/sidecar bookkeeping. |
-| `app/image_editing.py` | Working folders, the MCP client, the tool catalog for Agent 1, and Agent 2's tool-calling loop. No Streamlit. |
-| `app/pipeline.py` | The `image_router`, `image_analyst` and `image_editor` nodes and their routing; `edit_answer` builds the user-facing reply. |
-| `app/prompts.py` | `IMAGE_ROUTER_SYSTEM`, `EDIT_PLAN_SYSTEM`, `EDITOR_SYSTEM` and their builders/parsers. |
-| `app/composer.py` | Auto-improve and Reset-to-original buttons, edited-version thumbnail. |
-| `app/chat.py` | Creates the working copy, passes it to the graph, shows before/after and the download. |
+| `app/imaging/image_ops.py` | The edits as plain functions on float32 RGB arrays, plus I/O and measurement. No MCP, no Streamlit; easy to unit-test. |
+| `app/imaging/image_tools_server.py` | The MCP server (FastMCP, stdio). Thin wrappers over `image_ops`, the id/sidecar bookkeeping. |
+| `app/imaging/image_editing.py` | Working folders, the MCP client, the tool catalog for Agent 1, and Agent 2's tool-calling loop. No Streamlit. |
+| `app/agents/pipeline.py` | The `image_router`, `image_analyst` and `image_editor` nodes and their routing; `edit_answer` builds the user-facing reply. |
+| `app/agents/prompts.py` | `IMAGE_ROUTER_SYSTEM`, `EDIT_PLAN_SYSTEM`, `EDITOR_SYSTEM` and their builders/parsers. |
+| `app/ui/composer.py` | Auto-improve and Reset-to-original buttons, edited-version thumbnail. |
+| `app/ui/chat.py` | Creates the working copy, passes it to the graph, shows before/after and the download. |
 
 ## Async inside a sync graph
 

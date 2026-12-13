@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShutterAide — Memory Architecture</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1f23; --muted: #5d636e; --line: #e2e3e0;
+    --code-bg: #f0f1ee; --accent: #0f766e;
+    --t1: #0f766e; --t1-bg: #e6f4f2;   /* per turn */
+    --t2: #4f46e5; --t2-bg: #eceefe;   /* per browser session */
+    --t3: #b45309; --t3-bg: #fdf3e4;   /* per process (cache) */
+    --t4: #be123c; --t4-bg: #fdecef;   /* on disk, durable */
+    --t5: #475569; --t5-bg: #eef1f4;   /* external */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --panel: #1c1f23; --text: #e6e7e9; --muted: #9aa1ab; --line: #2d3137;
+      --code-bg: #24282d; --accent: #5eead4;
+      --t1: #5eead4; --t1-bg: #143330; --t2: #a5b4fc; --t2-bg: #23264a;
+      --t3: #fbbf24; --t3-bg: #3a2c12; --t4: #fb7185; --t4-bg: #3d1a22;
+      --t5: #cbd5e1; --t5-bg: #262c33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15.5px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif; }
+  .wrap { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 40px;
+          max-width: 1240px; margin: 0 auto; padding: 40px 28px 80px; }
+  nav { position: sticky; top: 24px; align-self: start; font-size: 13.5px; }
+  nav b { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+          color: var(--muted); margin-bottom: 8px; }
+  nav a { display: block; color: var(--muted); text-decoration: none; padding: 3px 0 3px 10px;
+          border-left: 2px solid var(--line); }
+  nav a:hover { color: var(--text); border-left-color: var(--accent); }
+  main { min-width: 0; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 56px 0 12px; padding-top: 8px; letter-spacing: -.005em; }
+  h3 { font-size: 16.5px; margin: 28px 0 8px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  .lede { color: var(--muted); font-size: 17px; max-width: 72ch; }
+  code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg);
+         padding: 1px 5px; border-radius: 4px; }
+  pre { font: 12.8px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg);
+        padding: 14px 16px; border-radius: 8px; overflow-x: auto; margin: 0 0 16px; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 20px; font-size: 14px;
+          background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+       background: var(--code-bg); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+         white-space: nowrap; }
+  .k1 { color: var(--t1); background: var(--t1-bg); } .k2 { color: var(--t2); background: var(--t2-bg); }
+  .k3 { color: var(--t3); background: var(--t3-bg); } .k4 { color: var(--t4); background: var(--t4-bg); }
+  .k5 { color: var(--t5); background: var(--t5-bg); }
+  .yes { color: var(--t1); font-weight: 600; } .no { color: var(--t4); font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 0 0 16px; }
+  .note { border-left: 3px solid var(--accent); background: var(--panel); padding: 10px 14px; border-radius: 0 8px 8px 0;
+          margin: 0 0 16px; font-size: 14.5px; }
+  .warn { border-left-color: var(--t3); }
+  .tiers { display: grid; gap: 10px; margin: 18px 0 8px; }
+  .tier { display: grid; grid-template-columns: 210px 1fr; gap: 14px; align-items: stretch; }
+  .tier-label { border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .tier-label strong { display: block; font-size: 15px; margin-bottom: 2px; }
+  .tier-boxes { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px;
+         font-size: 13px; line-height: 1.35; min-width: 150px; flex: 1 1 170px; }
+  .box b { display: block; font-size: 13.5px; }
+  .box span { color: var(--muted); font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 18px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .stat .n { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--muted); }
+  ol.flow { padding-left: 22px; } ol.flow li { margin-bottom: 8px; max-width: 80ch; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 28px; }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  @media (max-width: 900px) {
+    .wrap { grid-template-columns: 1fr; } nav { display: none; }
+    .tier { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <b>Contents</b>
+  <a href="#overview">1. Overview</a>
+  <a href="#map">2. Every memory structure</a>
+  <a href="#short-term">3. Short-term memory</a>
+  <a href="#turn-state">4. Per-turn working memory</a>
+  <a href="#photo">5. Photo memory</a>
+  <a href="#attachments">6. Attached documents</a>
+  <a href="#knowledge">7. Long-term knowledge (Chroma)</a>
+  <a href="#store">8. Transcript store (SQL)</a>
+  <a href="#caches">9. Process-wide caches</a>
+  <a href="#external">10. LangSmith</a>
+  <a href="#lifecycle">11. One turn, end to end</a>
+  <a href="#lifetimes">12. What survives what</a>
+  <a href="#gaps">13. Gaps and observations</a>
+</nav>
+
+<main>
+<h1>Memory Architecture</h1>
+<p class="lede">Where ShutterAide keeps information, how long each piece lives, and which agent can see it.
+Everything here comes from reading the code in <code>app/</code>, <code>streamlit_app.py</code>,
+<code>scripts/</code> and <code>demo/</code>, and from checking the local <code>conversations.db</code> and
+<code>chroma_langchain_db/</code>.</p>
+<p class="meta">Written 10 December 2026, against the <code>main</code> branch after the <code>app/</code> folder was split into subfolders.</p>
+
+<!-- ───────────────────────── 1 ───────────────────────── -->
+<h2 id="overview">1. Overview</h2>
+<p>The app has no single “memory” module. Memory is spread over five scopes, from a state dict that lasts
+one turn to a database that lasts forever. The most important fact: <strong>what the agents remember comes only from
+the browser session.</strong> The SQL store records every turn, but the app writes to it and never reads conversations back from it.</p>
+
+<div class="tiers">
+  <div class="tier">
+    <div class="tier-label k1"><strong>Per turn</strong>Built fresh for each question, discarded after the answer.</div>
+    <div class="tier-boxes">
+      <div class="box"><b>AgentState</b><span>LangGraph state dict — 27 fields</span></div>
+      <div class="box"><b>Editor message list</b><span>Agent 2's tool-calling transcript</span></div>
+      <div class="box"><b>Formatted history string</b><span>trimmed recent turns</span></div>
+    </div>
+  </div>
+  <div class="tier">
+    <div class="tier-label k2"><strong>Per browser session</strong><code>st.session_state</code>. Gone on refresh or tab close.</div>
+    <div class="tier-boxes">
+      <div class="box"><b>chats{} → history</b><span>InMemoryChatMessageHistory per conversation</span></div>
+      <div class="box"><b>chat["image"]</b><span>photo bytes, summary, last intent, edit pointers</span></div>
+      <div class="box"><b>Attached documents</b><span>uploader widget value, session-wide</span></div>
+      <div class="box"><b>UI flags</b><span>current, user_id, nonce, rated-*</span></div>
+    </div>
+  </div>
+  <div class="tier">
+    <div class="tier-label k3"><strong>Per process</strong>Streamlit and Python caches. Shared by every user until the server restarts.</div>
+    <div class="tier-boxes">
+      <div class="box"><b>cache_resource</b><span>embeddings, Chroma client, compiled graph</span></div>
+      <div class="box"><b>cache_data</b><span>parsed uploads, prepared images, previews</span></div>
+      <div class="box"><b>lru_cache</b><span>MCP tool catalog, cameras.json</span></div>
+      <div class="box"><b>Module globals</b><span>SQL engine, LangSmith state, web prefetch table</span></div>
+    </div>
+  </div>
+  <div class="tier">
+    <div class="tier-label k4"><strong>On disk</strong>Survives restarts (except the temp folder).</div>
+    <div class="tier-boxes">
+      <div class="box"><b>chroma_langchain_db/</b><span>vector store: the built-in guides</span></div>
+      <div class="box"><b>conversations.db / DATABASE_URL</b><span>4 tables: transcripts, steps, feedback</span></div>
+      <div class="box"><b>$TMPDIR/shutteraide-edits/</b><span>working images + lineage sidecars</span></div>
+    </div>
+  </div>
+  <div class="tier">
+    <div class="tier-label k5"><strong>External</strong>Optional, only when a key is set.</div>
+    <div class="tier-boxes">
+      <div class="box"><b>LangSmith threads</b><span>traces grouped by conversation id, plus feedback</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────────────────── 2 ───────────────────────── -->
+<h2 id="map">2. Every memory structure</h2>
+<p>Each row is one place where the app holds information between two points in time.</p>
+<div class="scroll">
+<table>
+<tr><th>Structure</th><th>Scope</th><th>Defined in</th><th>Holds</th><th>Written by</th><th>Read by</th></tr>
+<tr><td><code>AgentState</code></td><td><span class="tag k1">turn</span></td><td><code>agents/pipeline.py</code></td>
+  <td>Input, history string, routing, context, verdicts, answer, edit fields</td><td><code>initial_state()</code>, every graph node</td><td>Graph nodes, <code>chat.answer_turn</code> (streamed updates)</td></tr>
+<tr><td>Editor <code>messages</code> list</td><td><span class="tag k1">turn</span></td><td><code>imaging/image_editing.py</code> <code>_edit()</code></td>
+  <td>System + plan, model replies, tool results (up to 12 rounds)</td><td>Agent 2 loop</td><td>Agent 2 only</td></tr>
+<tr><td><code>st.session_state.chats</code></td><td><span class="tag k2">session</span></td><td><code>ui/sessions.py</code></td>
+  <td><code>{cid: {title, history, created, image?}}</code></td><td><code>new_chat</code>, <code>add_turn</code>, <code>answer_turn</code>, composer</td><td>Sidebar, chat view, <code>format_history</code></td></tr>
+<tr><td><code>InMemoryChatMessageHistory</code></td><td><span class="tag k2">session</span></td><td><code>ui/sessions.py</code></td>
+  <td>Human/AI message pairs; UI metadata on <code>additional_kwargs</code></td><td><code>add_turn()</code></td><td><code>turns()</code>, <code>trimmed_messages()</code></td></tr>
+<tr><td><code>chat["image"]</code></td><td><span class="tag k2">session</span></td><td><code>ui/composer.py</code>, <code>ui/chat.py</code></td>
+  <td>Raw bytes, name, locked, summary, last_intent, edit_dir, original_id, current_id</td><td>Composer upload, <code>answer_turn</code>, reset button</td><td>Pipeline (via state), composer preview</td></tr>
+<tr><td>Docs uploader (<code>docs-upload</code>)</td><td><span class="tag k2">session</span></td><td><code>ui/composer.py</code></td>
+  <td>Uploaded manuals, all conversations in the tab</td><td>Streamlit widget</td><td><code>build_attached_context()</code></td></tr>
+<tr><td>UI keys</td><td><span class="tag k2">session</span></td><td>various</td>
+  <td><code>current</code>, <code>user_id</code>, <code>image_upload_nonce</code>, <code>image_error</code>, <code>auto_improve</code>, <code>close_drawer</code>, <code>rated-&lt;id&gt;</code></td><td>UI callbacks</td><td>UI</td></tr>
+<tr><td><code>get_embeddings</code>, <code>get_vector_store</code>, <code>get_graph</code></td><td><span class="tag k3">process</span></td><td><code>data/resources.py</code></td>
+  <td>bge-small ONNX model, Chroma client, compiled graph with its LLM clients and BM25 keyword index</td><td><code>@st.cache_resource</code></td><td>Pipeline, attachments</td></tr>
+<tr><td><code>extract_chunks</code>, <code>prepare_image</code>, <code>working_preview</code>, <code>working_download</code></td><td><span class="tag k3">process</span></td><td><code>data/attachments.py</code></td>
+  <td>Parsed file chunks; downscaled image + EXIF; JPEG previews</td><td><code>@st.cache_data</code></td><td>Chat, composer</td></tr>
+<tr><td><code>tool_catalog()</code></td><td><span class="tag k3">process</span></td><td><code>imaging/image_editing.py</code></td>
+  <td>Text list of MCP tools, shown to Agent 1</td><td><code>@lru_cache(1)</code></td><td><code>image_analyst</code></td></tr>
+<tr><td><code>_parse(path, mtime)</code></td><td><span class="tag k3">process</span></td><td><code>ui/camera_images.py</code></td>
+  <td>Camera aliases from <code>cameras.json</code> (re-read when the file changes)</td><td><code>@lru_cache(4)</code></td><td>Camera panel</td></tr>
+<tr><td><code>_engine</code>, <code>_state</code></td><td><span class="tag k3">process</span></td><td><code>data/conversation_store.py</code>, <code>observability.py</code></td>
+  <td>SQLAlchemy engine; LangSmith on/off and project</td><td>First call</td><td>Store, tracing</td></tr>
+<tr><td>Chroma <code>multi_agent_collection</code></td><td><span class="tag k4">disk</span></td><td><code>data/loaders.py</code></td>
+  <td>Embedded chunks of the built-in guides</td><td><code>scripts/ingest_documents.py</code></td><td><code>gather_context</code> (archive step)</td></tr>
+<tr><td>Transcript store</td><td><span class="tag k4">disk</span></td><td><code>data/conversation_store.py</code></td>
+  <td><code>conversations</code>, <code>messages</code>, <code>agent_steps</code>, <code>feedback</code></td><td><code>new_chat</code>, <code>answer_turn</code>, feedback buttons</td><td><code>scripts/export_conversations.py</code> only (<code>iter_turns</code>, <code>stats</code>)</td></tr>
+<tr><td>Edit working folder</td><td><span class="tag k4">disk (temp)</span></td><td><code>imaging/image_editing.py</code>, <code>image_tools_server.py</code></td>
+  <td><code>&lt;id&gt;.png</code> + <code>&lt;id&gt;.json {parent, label}</code></td><td>Import, MCP tools, <code>run_editor</code></td><td>Analyst, editor, before/after view</td></tr>
+<tr><td>LangSmith thread</td><td><span class="tag k5">external</span></td><td><code>observability.py</code></td>
+  <td>Every LLM call and node, grouped by <code>thread_id = conversation id</code></td><td>LangChain tracer</td><td>People, in LangSmith</td></tr>
+</table>
+</div>
+
+<!-- ───────────────────────── 3 ───────────────────────── -->
+<h2 id="short-term">3. Short-term memory: conversation history</h2>
+<p>This is what makes follow-ups like “what about at night?” work. It lives in <code>ui/sessions.py</code>.</p>
+
+<h3>3.1 Shape</h3>
+<pre><code>st.session_state
+├── chats: {
+│     "3fa9c1d2": {                                  # cid = uuid4().hex[:8]
+│        "title":   "Settings for a sunset at the beach",   # first 40 chars of the first question
+│        "created": 1765380000.0,
+│        "history": InMemoryChatMessageHistory([
+│            HumanMessage(content=question,
+│                         additional_kwargs={"image_shown": bool}),
+│            AIMessage(content=answer,
+│                      additional_kwargs={ steps, source, elapsed, message_id,
+│                                          run_id, run_url, cameras, edit }),
+│            …                                      # always strict Human/AI pairs
+│        ]),
+│        "image": {…}                               # optional, see section 5
+│     }, … }
+├── current: "3fa9c1d2"
+└── user_id: "anon-1b2c3d4e5f6a"                    # one per browser session</code></pre>
+<p>A <strong>turn</strong> is exactly one <code>HumanMessage</code> followed by one <code>AIMessage</code>. Everything the UI needs to redraw an old turn
+(trace steps, source badge, timing, feedback ids, cameras, edit before/after) rides on the AI message's
+<code>additional_kwargs</code>. <code>turns()</code> zips the pairs back into dicts for rendering.</p>
+
+<h3>3.2 What the model is shown: trimming, not summarising</h3>
+<p>The stored history is never shortened; the chat view replays all of it. Only the copy handed to the model is cut, by
+<code>trimmed_messages()</code>:</p>
+<ol class="flow">
+  <li>Each AI answer is clipped to <code>HISTORY_ANSWER_CHARS = 2000</code> characters (plus “ …”), so one long answer cannot use up the budget.</li>
+  <li>LangChain's <code>trim_messages</code> keeps the <strong>most recent</strong> messages that fit <code>HISTORY_MAX_TOKENS = 1500</code>
+      (approximate token count), with <code>start_on="human"</code>, <code>end_on="ai"</code>, <code>allow_partial=False</code>, so turns stay whole.</li>
+  <li>If nothing fits (the last turn alone is over budget), the last turn is kept anyway, so a short follow-up never loses its context.</li>
+  <li><code>format_history()</code> renders the result as plain text:
+<pre><code>User: What settings for a beach sunset on my a6700?
+ShutterAide: Use aperture priority at f/8 …
+
+User: what about at night?
+ShutterAide: …</code></pre></li>
+</ol>
+<p>There is no summarisation, no vector memory of past turns and no long-term memory of the user. An old turn that falls out of the
+1500-token window is invisible to the model.</p>
+
+<h3>3.3 Which agents see the history</h3>
+<p>The formatted string goes into <code>AgentState.history</code>. It is wrapped in a <code>&lt;conversation_history&gt;</code> block and treated as data, not instructions.</p>
+<div class="scroll">
+<table>
+<tr><th>Node</th><th>Model</th><th>Gets history?</th><th>Why</th></tr>
+<tr><td><code>triage</code></td><td>gpt-oss-20b</td><td class="yes">Yes</td><td>Rewrites a follow-up into a standalone question for search</td></tr>
+<tr><td><code>agent_2</code> (answer writer)</td><td>gpt-oss-120b</td><td class="yes">Yes</td><td>Answers in context of the conversation</td></tr>
+<tr><td><code>image_router</code></td><td>gpt-oss-20b</td><td class="yes">Yes</td><td>Plus photo summary and previous route</td></tr>
+<tr><td><code>image_agent</code></td><td>vision</td><td class="yes">Yes</td><td>Questions about the photo</td></tr>
+<tr><td><code>image_analyst</code> (Agent 1, edit plan)</td><td>vision</td><td class="yes">Yes</td><td>“a bit more” refers to an earlier edit</td></tr>
+<tr><td><code>supervisor</code></td><td>gpt-oss-20b</td><td class="no">No</td><td>Grades the source against the standalone question only</td></tr>
+<tr><td><code>agent_1</code> (scene brief)</td><td>gpt-oss-120b</td><td class="no">No</td><td>Works from the standalone question and context</td></tr>
+<tr><td><code>image_summarizer</code></td><td>vision</td><td class="no">No</td><td>Describes the photo only</td></tr>
+<tr><td><code>image_editor</code> (Agent 2)</td><td>gpt-oss-120b</td><td class="no">No</td><td>Sees only the written plan and an image id</td></tr>
+</table>
+</div>
+
+<!-- ───────────────────────── 4 ───────────────────────── -->
+<h2 id="turn-state">4. Per-turn working memory: <code>AgentState</code></h2>
+<p>A <code>TypedDict</code> in <code>agents/pipeline.py</code>, built by <code>initial_state()</code> for every question and passed through the LangGraph graph.
+The graph is compiled without a checkpointer, so nothing in it is kept after the turn. <code>answer_turn</code> copies out what it needs
+from the streamed node updates.</p>
+<div class="scroll">
+<table>
+<tr><th>Group</th><th>Fields</th><th>Notes</th></tr>
+<tr><td>Input</td><td><code>user_input</code>, <code>history</code>, <code>attached_context</code>, <code>mode</code></td><td>History is the trimmed string from section 3</td></tr>
+<tr><td>Triage</td><td><code>kind</code>, <code>question</code></td><td><code>question</code> is the standalone rewrite used for search</td></tr>
+<tr><td>Escalation ladder</td><td><code>stages</code>, <code>stage</code>, <code>source</code>, <code>context</code>, <code>approved</code>, <code>verdict</code>, <code>attempts</code>, <code>web_prefetch</code></td>
+  <td><code>stages = ["attached"?] + ["retrieved", "web"]</code>; <code>attempts</code> logs every <code>(source, verdict)</code>; <code>web_prefetch</code> is the key of the background search started by triage</td></tr>
+<tr><td>Answer</td><td><code>analysis_1</code>, <code>final_response</code>, <code>validation</code></td><td><code>analysis_1</code> is never shown to the user</td></tr>
+<tr><td>Photo (in)</td><td><code>image_url</code>, <code>image_exif</code>, <code>image_summary</code>, <code>previous_intent</code></td><td>Summary and previous intent come from <code>chat["image"]</code>: memory carried between turns</td></tr>
+<tr><td>Photo (edit)</td><td><code>edit_dir</code>, <code>edit_source_id</code>, <code>image_intent</code>, <code>edit_plan</code>, <code>edited_image_id</code>, <code>edit_log</code></td><td>Images are passed by id, never as pixels</td></tr>
+</table>
+</div>
+<p>Agent 2 (the photo editor) also has a private, per-run message list in <code>_edit()</code>: the system prompt and plan,
+then each model reply and tool result, for at most <code>EDIT_MAX_STEPS = 12</code> rounds. It is thrown away when the run ends.</p>
+
+<!-- ───────────────────────── 5 ───────────────────────── -->
+<h2 id="photo">5. Photo memory</h2>
+<p>One photo per conversation, stored on the chat dict. This is the only cross-turn memory besides the message history.</p>
+<pre><code>chat["image"] = {
+    "name":        "IMG_2041.jpg",
+    "bytes":       b"…",            # the full upload, held in RAM for the session
+    "locked":      True,            # set on the first question; the photo can no longer be removed
+    "summary":     "Line 1 subject/setting\nLine 2 light, colours, mood",   # written once
+    "last_intent": "edit",          # "ask" | "edit" | "other", read by the next turn's router
+    "edit_dir":    "$TMPDIR/shutteraide-edits/3fa9c1d2",
+    "original_id": "a1b2c3d4e5f6",  # the upload, downscaled to 4096 px, as PNG
+    "current_id":  "9f00…",         # the version the next edit starts from
+}</code></pre>
+
+<h3>5.1 Photo summary: remembered once, used every turn</h3>
+<p>On the first turn with a new photo, <code>route_start</code> sends the graph to <code>image_summarizer</code>, which writes a two-line description.
+<code>answer_turn</code> saves it to <code>chat["image"]["summary"]</code>. Later turns pass it back through <code>AgentState.image_summary</code>, so the
+summarizer is skipped and the router can still recognise the photo after the topic has drifted. It is also written to the
+<code>messages.meta</code> column in the transcript store.</p>
+
+<h3>5.2 Previous route</h3>
+<p><code>image_router</code>'s decision is saved as <code>chat["image"]["last_intent"]</code> and handed to the next turn as <code>previous_intent</code>.
+This lets “a bit more” after an edit be routed as another edit.</p>
+
+<h3>5.3 Edit lineage on disk</h3>
+<p>Each conversation gets <code>$TMPDIR/shutteraide-edits/&lt;cid&gt;/</code>. Images are never overwritten: every MCP tool reads one id and writes a new
+<code>&lt;id&gt;.png</code> with a sidecar <code>&lt;id&gt;.json = {"parent": …, "label": …}</code>. The sidecar chain is the record of what was actually done to the pixels.</p>
+<svg viewBox="0 0 760 150" width="100%" role="img" aria-label="Edit lineage: original, then turn 1 result, then turn 2 result; intermediates are pruned">
+  <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker></defs>
+  <g style="color: var(--muted)" font-size="12.5">
+    <rect x="10" y="40" width="160" height="56" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="90" y="64" text-anchor="middle" fill="var(--text)" font-weight="600">original_id</text>
+    <text x="90" y="82" text-anchor="middle" fill="currentColor">the upload</text>
+    <rect x="290" y="40" width="160" height="56" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="370" y="64" text-anchor="middle" fill="var(--text)" font-weight="600">turn 1 result</text>
+    <text x="370" y="82" text-anchor="middle" fill="currentColor">parent = original</text>
+    <rect x="570" y="40" width="170" height="56" rx="8" fill="var(--panel)" stroke="var(--accent)" stroke-width="1.6"/>
+    <text x="655" y="64" text-anchor="middle" fill="var(--text)" font-weight="600">current_id</text>
+    <text x="655" y="82" text-anchor="middle" fill="currentColor">parent = turn 1 result</text>
+    <line x1="170" y1="68" x2="286" y2="68" stroke="currentColor" marker-end="url(#ar)"/>
+    <line x1="450" y1="68" x2="566" y2="68" stroke="currentColor" marker-end="url(#ar)"/>
+    <text x="228" y="58" text-anchor="middle" fill="currentColor">edit</text>
+    <text x="508" y="58" text-anchor="middle" fill="currentColor">edit</text>
+    <text x="380" y="130" text-anchor="middle" fill="currentColor">Intermediate images a run creates are pruned; the run's final sidecar is rewritten to point at the start image.</text>
+  </g>
+</svg>
+<ul>
+  <li><code>run_editor</code> takes a snapshot of the image ids before the run, then <code>prune_intermediates</code> deletes everything the run created except the final image.</li>
+  <li><strong>Reset to original</strong> only moves the pointer: <code>current_id = original_id</code>. No files are deleted.</li>
+  <li>Each turn's <code>edit = {dir, before, after}</code> is stored on the AI message, so old turns can redraw their before/after if the files still exist.</li>
+  <li>The photo's bytes are <strong>never</strong> written to the transcript store, only its file name.</li>
+</ul>
+
+<!-- ───────────────────────── 6 ───────────────────────── -->
+<h2 id="attachments">6. Attached documents (session-only context)</h2>
+<p>Manuals uploaded through <b>+ → Doc upload</b> are held by the Streamlit file-uploader widget (key <code>docs-upload</code>). That key does not depend on
+the conversation, so the files apply to <strong>every conversation in the tab</strong> until they are removed.</p>
+<ol class="flow">
+  <li>Each turn, <code>build_attached_context()</code> parses every file through <code>extract_chunks()</code> (cached on bytes and name), with 1000-character chunks and 150-character overlap.</li>
+  <li>If the total is ≤ <code>MAX_CONTEXT_CHARS = 12000</code>, all of it is used.</li>
+  <li>Otherwise the chunks are ranked twice, by cosine similarity (same bge-small model) and by BM25 keyword search, the two orders are fused by Reciprocal Rank Fusion, and the top
+      <code>MAX_ATTACHED_CHUNKS = 12</code> that fit the character budget are kept.</li>
+  <li>The text goes into <code>AgentState.attached_context</code> and becomes the first rung of the ladder.</li>
+</ol>
+<div class="note">Nothing here is ever written to Chroma or to disk. The temp file used for parsing is deleted straight away. Only the file <em>names</em> are recorded in <code>messages.meta.attached_files</code>.</div>
+
+<!-- ───────────────────────── 7 ───────────────────────── -->
+<h2 id="knowledge">7. Long-term knowledge: the Chroma vector store</h2>
+<div class="scroll">
+<table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td>Location</td><td><code>./chroma_langchain_db</code> (relative to the working directory)</td></tr>
+<tr><td>Collection</td><td><code>guides_bge_small_en_v1_5</code> (cosine distance)</td></tr>
+<tr><td>Embeddings</td><td><code>BAAI/bge-small-en-v1.5</code> (384-dim) via fastembed on ONNX Runtime, no PyTorch, shared with attachment ranking</td></tr>
+<tr><td>Written by</td><td><code>scripts/ingest_documents.py</code>: chunk 1000 / overlap 150, metadata <code>{source, type: "ingested_document", start_index}</code>, content-hash ids so re-runs overwrite</td></tr>
+<tr><td>Read by</td><td><code>gather_context</code> on the <code>retrieved</code> rung: hybrid search (<code>data/search.py</code>): 12 vector candidates + 12 BM25 candidates, fused by Reciprocal Rank Fusion, top 4. The BM25 index is held in memory, built from Chroma's stored text when the graph is compiled</td></tr>
+<tr><td>Relevance floor</td><td>Vector hits below <code>RELEVANCE_FLOOR = 0.72</code> (cosine) are dropped; a keyword hit is kept only if it shares a model code (e.g. <code>a6700</code>, <code>r5</code>) with the question. Nothing left is a miss, and the ladder moves on to web search with no grader call</td></tr>
+</table>
+</div>
+<p>The live app only reads this store. It never writes conversations into it, so it is a knowledge base, not conversational memory.</p>
+<p>What is in it today (local copy):</p>
+<div class="stats">
+  <div class="stat"><div class="n">2</div><div class="l">chunks in <code>guides_bge_small_en_v1_5</code>: sample_notes.txt, canon_r5_notes.txt</div></div>
+  <div class="stat"><div class="n">19</div><div class="l">legacy entries left in the old <code>multi_agent_collection</code> (not read by the app)</div></div>
+</div>
+<div class="note warn">The 19 legacy entries were written by <code>demo/multiagent_chatbot.py</code>, which saved every question and both agents' analyses into the
+store as a crude long-term memory. They stay in the old <code>multi_agent_collection</code>, which the app no longer reads; <code>scripts/reembed_archive.py --drop-source</code> deletes it.</div>
+
+<!-- ───────────────────────── 8 ───────────────────────── -->
+<h2 id="store">8. The transcript store (SQL)</h2>
+<p><code>data/conversation_store.py</code>, using SQLAlchemy. With <code>DATABASE_URL</code> set it uses that database (<code>postgres://</code> is rewritten to
+<code>postgresql+psycopg://</code>). Without it, it falls back to <code>./conversations.db</code> (SQLite; the path can be overridden by
+<code>CONVERSATION_DB_PATH</code>). Tables are created on first use. Every write is best-effort: a failure is logged and the answer still reaches the user.</p>
+
+<svg viewBox="0 0 760 290" width="100%" role="img" aria-label="Schema: conversations has many messages; messages has many agent_steps and feedback">
+  <defs><marker id="ar2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker></defs>
+  <g font-size="12" style="color: var(--muted)">
+    <rect x="10" y="10" width="220" height="190" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="22" y="32" font-weight="700" fill="var(--text)" font-size="13.5">conversations</text>
+    <text x="22" y="54" fill="currentColor">id  PK  (= cid)</text>
+    <text x="22" y="72" fill="currentColor">title, app, environment</text>
+    <text x="22" y="90" fill="currentColor">user_id  (anon-…)</text>
+    <text x="22" y="108" fill="currentColor">created_at, updated_at</text>
+    <text x="22" y="126" fill="currentColor">turn_count</text>
+    <text x="22" y="144" fill="currentColor">meta  JSON</text>
+
+    <rect x="280" y="10" width="230" height="270" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="292" y="32" font-weight="700" fill="var(--text)" font-size="13.5">messages  (one per turn)</text>
+    <text x="292" y="54" fill="currentColor">id  PK</text>
+    <text x="292" y="72" fill="currentColor">conversation_id  FK</text>
+    <text x="292" y="90" fill="currentColor">turn_index</text>
+    <text x="292" y="108" fill="currentColor">question, answer</text>
+    <text x="292" y="126" fill="currentColor">source, model, elapsed_seconds</text>
+    <text x="292" y="144" fill="currentColor">langsmith_run_id, _url</text>
+    <text x="292" y="162" fill="currentColor">environment, created_at</text>
+    <text x="292" y="180" fill="currentColor">meta  JSON:</text>
+    <text x="304" y="198" fill="currentColor">attached_files, image, image_intent,</text>
+    <text x="304" y="216" fill="currentColor">image_summary, stages, temperature,</text>
+    <text x="304" y="234" fill="currentColor">prompt_version, request_kind,</text>
+    <text x="304" y="252" fill="currentColor">edit_mode, edit_plan</text>
+
+    <rect x="560" y="10" width="190" height="120" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="572" y="32" font-weight="700" fill="var(--text)" font-size="13.5">agent_steps</text>
+    <text x="572" y="54" fill="currentColor">id  PK</text>
+    <text x="572" y="72" fill="currentColor">message_id  FK</text>
+    <text x="572" y="90" fill="currentColor">step_index, node</text>
+    <text x="572" y="108" fill="currentColor">content (trace text)</text>
+
+    <rect x="560" y="160" width="190" height="120" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="572" y="182" font-weight="700" fill="var(--text)" font-size="13.5">feedback</text>
+    <text x="572" y="204" fill="currentColor">id  PK</text>
+    <text x="572" y="222" fill="currentColor">message_id  FK</text>
+    <text x="572" y="240" fill="currentColor">rating (up/down)</text>
+    <text x="572" y="258" fill="currentColor">comment, created_at</text>
+
+    <line x1="230" y1="60" x2="276" y2="60" stroke="currentColor" marker-end="url(#ar2)"/>
+    <line x1="510" y1="60" x2="556" y2="60" stroke="currentColor" marker-end="url(#ar2)"/>
+    <line x1="510" y1="200" x2="556" y2="200" stroke="currentColor" marker-end="url(#ar2)"/>
+    <text x="253" y="52" text-anchor="middle" fill="currentColor">1:n</text>
+    <text x="533" y="52" text-anchor="middle" fill="currentColor">1:n</text>
+    <text x="533" y="192" text-anchor="middle" fill="currentColor">1:n</text>
+  </g>
+</svg>
+
+<h3>8.1 When rows are written</h3>
+<div class="scroll">
+<table>
+<tr><th>Event</th><th>Call</th><th>Rows</th></tr>
+<tr><td>A conversation is opened (first page load, or the New conversation button)</td><td><code>ensure_conversation()</code></td><td>1 × <code>conversations</code>, <code>turn_count = 0</code></td></tr>
+<tr><td>A turn is answered</td><td><code>record_turn()</code></td><td>1 × <code>messages</code>, n × <code>agent_steps</code> (one per node that ran), conversation title, <code>updated_at</code> and <code>turn_count</code> updated</td></tr>
+<tr><td>Thumbs up/down</td><td><code>record_feedback()</code></td><td>1 × <code>feedback</code>; also sent to LangSmith if tracing is on</td></tr>
+</table>
+</div>
+<h3>8.2 Readers</h3>
+<p><code>iter_turns()</code> / <code>export_jsonl()</code> (used by <code>scripts/export_conversations.py</code>) and <code>stats()</code>. <strong>No part of the running app reads
+transcripts back</strong>: the sidebar lists only <code>st.session_state.chats</code>. The store is an audit log and training corpus, not memory the agents use.</p>
+<div class="stats">
+  <div class="stat"><div class="n">55</div><div class="l">conversations (local SQLite)</div></div>
+  <div class="stat"><div class="n">26</div><div class="l">of them with zero turns</div></div>
+  <div class="stat"><div class="n">56</div><div class="l">messages (turns)</div></div>
+  <div class="stat"><div class="n">316</div><div class="l">agent steps</div></div>
+  <div class="stat"><div class="n">4</div><div class="l">feedback rows</div></div>
+</div>
+
+<!-- ───────────────────────── 9 ───────────────────────── -->
+<h2 id="caches">9. Process-wide caches</h2>
+<p>These live in the Streamlit server process, so <strong>every browser session shares them</strong>, and they are lost on restart.</p>
+<div class="scroll">
+<table>
+<tr><th>Cache</th><th>Kind</th><th>Key</th><th>Size limit</th><th>What it saves</th></tr>
+<tr><td><code>get_embeddings()</code></td><td>cache_resource</td><td>—</td><td>1</td><td>Loading the ONNX embedding model</td></tr>
+<tr><td><code>get_vector_store()</code></td><td>cache_resource</td><td>—</td><td>1</td><td>Opening Chroma</td></tr>
+<tr><td><code>get_graph()</code></td><td>cache_resource</td><td>—</td><td>1</td><td>Building 4 Groq clients and compiling the graph</td></tr>
+<tr><td><code>log_operator_notices()</code></td><td>cache_resource</td><td>—</td><td>1</td><td>Logging deploy warnings only once</td></tr>
+<tr><td><code>extract_chunks()</code></td><td>cache_data</td><td>file bytes + name</td><td>unbounded</td><td>Re-parsing a PDF every turn</td></tr>
+<tr><td><code>prepare_image()</code></td><td>cache_data</td><td>image bytes</td><td>unbounded</td><td>Downscale, strip metadata, base64 encode, read EXIF</td></tr>
+<tr><td><code>working_preview()</code></td><td>cache_data</td><td>path, edge</td><td>64</td><td>Chat thumbnails of working images</td></tr>
+<tr><td><code>working_download()</code></td><td>cache_data</td><td>path</td><td>8</td><td>Full-size JPEG for the download button</td></tr>
+<tr><td><code>tool_catalog()</code></td><td>lru_cache</td><td>—</td><td>1</td><td>Starting the MCP server just to list tools</td></tr>
+<tr><td><code>camera_images._parse()</code></td><td>lru_cache</td><td>path, mtime</td><td>4</td><td>Re-reading <code>cameras.json</code></td></tr>
+<tr><td><code>_engine</code></td><td>global + lock</td><td>—</td><td>1</td><td>One SQLAlchemy engine and connection pool</td></tr>
+<tr><td><code>observability._state</code></td><td>global</td><td>—</td><td>1</td><td>LangSmith set up once</td></tr>
+<tr><td><code>_prefetched</code> + <code>_prefetch_pool</code></td><td>global + lock</td><td>random key per turn</td><td>8 workers; entries swept after 60 s</td><td>Web search started after triage, read once by the web rung, discarded otherwise. Deliberately not a cache (TECHNICAL_CHALLENGES §13)</td></tr>
+</table>
+</div>
+
+<!-- ───────────────────────── 10 ───────────────────────── -->
+<h2 id="external">10. External: LangSmith</h2>
+<p>When <code>LANGSMITH_API_KEY</code> is set, every turn is traced. <code>run_config()</code> sets <code>thread_id</code>, <code>session_id</code> and
+<code>conversation_id</code> to the cid, so LangSmith groups a conversation's turns into one thread. The metadata also includes the turn index, user id,
+model, number of attached files, whether a photo was attached, the stages and the prompt version. <code>traced_run()</code> captures the root run's id
+and URL, which are stored in <code>messages.langsmith_run_id/url</code> and shown as “view trace”. Feedback is mirrored as
+<code>user_rating</code> (1.0 or 0.0). The <code>configurable.thread_id</code> is set, but the graph has no checkpointer, so LangGraph keeps no state from it.</p>
+
+<!-- ───────────────────────── 11 ───────────────────────── -->
+<h2 id="lifecycle">11. One turn, end to end</h2>
+<ol class="flow">
+  <li><b>Read memory.</b> <code>composer.render()</code> returns the attached docs and the prompt. <code>answer_turn</code> reads <code>chat["image"]</code> and sets <code>locked = True</code>.</li>
+  <li><b>Build context.</b> <code>build_attached_context()</code> (cached parse, ranking), <code>prepare_image()</code> (cached), <code>_working_copy()</code> (imports the original into the temp folder on first use).</li>
+  <li><b>Load short-term memory.</b> <code>format_history(chat["history"])</code> → the trimmed string.</li>
+  <li><b>Build turn memory.</b> <code>initial_state(…, image_summary, previous_intent)</code> → <code>AgentState</code>.</li>
+  <li><b>Run the graph.</b> <code>get_graph().stream(state, config=run_config(…))</code>. Nodes read and write the state. The archive step reads Chroma, the web step
+      calls DuckDuckGo, the editor writes PNG and JSON files.</li>
+  <li><b>Write back photo memory</b> during streaming: <code>image["summary"]</code>, <code>image["last_intent"]</code>, then <code>image["current_id"]</code> after an edit.</li>
+  <li><b>Persist.</b> <code>store.record_turn()</code> → <code>messages</code> and <code>agent_steps</code> (+ LangSmith ids).</li>
+  <li><b>Append to short-term memory.</b> <code>add_turn()</code> → a Human/AI pair with UI metadata (including <code>message_id</code> for feedback).</li>
+  <li><b>Discard.</b> <code>AgentState</code> and the editor's message list go out of scope. <code>st.rerun()</code> redraws from session state.</li>
+</ol>
+
+<!-- ───────────────────────── 12 ───────────────────────── -->
+<h2 id="lifetimes">12. What survives what</h2>
+<div class="scroll">
+<table>
+<tr><th>Structure</th><th>Next turn</th><th>Switch conversation</th><th>Page refresh</th><th>Server restart</th><th>Redeploy (ephemeral host)</th></tr>
+<tr><td>AgentState</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Chat history</td><td class="yes">yes</td><td class="yes">yes (per chat)</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Photo + summary + intent</td><td class="yes">yes</td><td class="yes">yes (per chat)</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Attached docs</td><td class="yes">yes</td><td class="yes">yes (shared)</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Process caches</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Edit working folder</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes (orphaned)</td><td>until the OS clears temp</td><td class="no">no</td></tr>
+<tr><td>Chroma</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>only if the folder is in the image</td></tr>
+<tr><td>SQLite transcripts</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
+<tr><td>Postgres transcripts (<code>DATABASE_URL</code>)</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+<tr><td>LangSmith</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+</table>
+</div>
+
+<!-- ───────────────────────── 13 ───────────────────────── -->
+<h2 id="gaps">13. Gaps and observations</h2>
+<div class="card">
+<h3 style="margin-top:0">1. Conversations are recorded but never restored</h3>
+<p>A refresh starts a fresh <code>user_id</code> and an empty <code>chats</code>, even though every turn is in SQL. There is no reader that rebuilds an
+<code>InMemoryChatMessageHistory</code> from <code>messages</code>, and the anonymous <code>user_id</code> is not stored in a cookie, so there is no way to
+find a returning user's chats. Adding resume means: a persistent user key, a query by <code>user_id</code>, and rebuilding the Human/AI pairs from
+<code>question</code> and <code>answer</code>. The UI metadata (steps, cameras, edit) would have to come from <code>agent_steps</code> and <code>meta</code>.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">2. Short-term memory is a sliding window</h3>
+<p>Only the last ~1500 tokens of turns reach the model. In a long chat, facts from early turns (the camera model, the lens) are forgotten once they
+scroll out. Options: a running summary of older turns, or pinning extracted facts such as “camera: Sony a6700”.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">3. Empty conversations are written to the database</h3>
+<p><code>new_chat()</code> calls <code>ensure_conversation()</code> immediately, so every page load and every click on New conversation creates a row.
+Locally, 26 of 55 conversations have zero turns. Writing the row on the first <code>record_turn</code> would fix this; <code>record_turn</code> already calls <code>ensure_conversation</code>.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">4. Caches keyed on content are shared across users</h3>
+<p><code>prepare_image</code> and <code>extract_chunks</code> are <code>st.cache_data</code>, so their results live in server memory for every session and are unbounded.
+Nobody can read another user's entry without already having the same bytes, but uploaded photos and manuals stay in RAM until a restart.
+Setting <code>max_entries</code> or <code>ttl</code> would bound this.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">5. Edit folders are never cleaned up</h3>
+<p>Already documented in <code>Photo-Editing/STORAGE.md</code> §5: closing the tab leaves <code>$TMPDIR/shutteraide-edits/&lt;cid&gt;</code> behind. The planned heartbeat-and-sweep design is not implemented yet.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">6. The archive is nearly empty</h3>
+<p>The local Chroma store holds 2 ingested chunks (section 7), and the folder is git-ignored, so a deployed copy starts with none. Most questions will miss the <code>retrieved</code> rung and go to web search.
+Running <code>scripts/ingest_documents.py</code> on a real <code>documents/</code> folder would fill it.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">7. Attached documents ignore conversation boundaries</h3>
+<p>The uploader key is fixed (<code>docs-upload</code>), so a manual attached in one conversation is used as the first source in every other conversation in the tab.
+That is the documented intent (“session-wide”), but it is surprising next to the photo, which belongs to one conversation.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">8. Relative paths depend on the working directory</h3>
+<p><code>./conversations.db</code> is relative (the Chroma path now resolves from <code>__file__</code>), so running <code>streamlit run</code> from another directory would open a new, empty database.</p>
+</div>
+</main>
+</div>
+</body>
+</html>

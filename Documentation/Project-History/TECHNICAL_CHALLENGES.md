@@ -563,10 +563,8 @@ with a live data-exposure consequence.**
 
 Identified and deliberately not implemented, in rough priority order:
 
-1. **Run the web search concurrently with the archive grade.** `web_search` is pure I/O
-   and does not depend on the supervisor's verdict. Firing it in a thread at turn start
-   would take it off the critical path — and the transcript shows the web path is the
-   common case, not the exception.
+1. ~~**Run the web search concurrently with the archive grade.**~~ **Done**, starting
+   after triage rather than at turn start, and without a result cache. See §13.
 2. **Stream the final node's tokens** into `st.write_stream`. This does not reduce wall
    clock at all, but it moves time-to-first-token from the full duration to a few
    seconds, which is what "slow" actually means to a user.
@@ -582,11 +580,228 @@ Identified and deliberately not implemented, in rough priority order:
 6. ~~**Instruction-hierarchy hardening**~~ so an instruction arriving inside retrieved
    text carries less weight than the system's own format contract — see §11. **Done** in
    the prompt rewrite: rules in system messages, untrusted text in escaped XML tags.
-   See [PROMPTS.md](PROMPTS.md).
+   See [PROMPTS.md](../Architecture/PROMPTS.md).
 7. **A deterministic exposure check**, as the advisory smoke alarm described in §10,
    rather than the hard rule originally proposed.
 8. **Extra-content detection in `check_format`** — currently it verifies required
    sections are present but not that nothing else was appended; see §11.
+
+---
+
+## 13. Web search prefetch, and why its results are not cached
+
+### The problem
+
+The web search was the last rung of the ladder, so it only started after every
+earlier rung had been tried and rejected. Then the turn waited for the whole
+DuckDuckGo round trip, which measured 1.9–4.0 s. The search doesn't depend on the
+earlier verdicts, only on the question. So that wait was avoidable whenever the web
+was going to be needed anyway.
+
+### The evidence: this is a web-search-heavy application
+
+From `conversations.db`, out of 40 turns that climbed the ladder:
+
+| | Turns |
+|---|---|
+| Reached the web rung | **34 (85%)** |
+| Answered from the web | 23 |
+| Reached the web and still ended in a refusal | 11 |
+| Answered from the archive | 6 |
+
+Some questions are answered from the archive, but most end at the web. Making the
+web path faster speeds up the common case, not an edge case.
+
+### What was built
+
+The search starts in a background thread **as soon as triage finishes**, and only for
+the two kinds that climb the ladder:
+
+```
+triage ─settings | question→ start_web_prefetch(standalone question)   ← background
+   │
+   ├─ attached → supervisor ─approved→ agent_1 → discard_web_prefetch()
+   ├─ archive  → supervisor ─approved→ agent_1 → discard_web_prefetch()
+   └─ web rung → collect_web_prefetch()  (waits at most WEB_PREFETCH_TIMEOUT)
+```
+
+- **After triage, not at turn start.** The search needs triage's standalone
+  question. Searching for the raw message (*"what about at night?"*) would return
+  junk, and the junk would be graded and could be used.
+- **`settings` and `question` only.** `smalltalk` and `outside` never reach the
+  ladder, and photo turns go to the image branch. A search for any of them would
+  always be wasted.
+- **Only a key goes into `AgentState`.** The `Future` lives in a process-wide table
+  in `pipeline.py`, so the state stays plain data for tracing.
+- **The table cannot grow without limit.** The web rung removes the entry when it
+  collects the result. `agent_1` removes it when an earlier rung was approved. A
+  turn that crashes in between is swept on the next `start_web_prefetch`.
+- **The pool is bounded.** `WEB_PREFETCH_WORKERS = 8`, so a burst of users cannot
+  start unlimited threads.
+- **Failure behaves as before.** A search that fails returns `__SEARCH_FAILED__`, as
+  it always did. A search slower than `WEB_PREFETCH_TIMEOUT = 15 s` is reported the
+  same way. If there is no prefetch to collect, the web rung searches on the spot,
+  so the old behaviour is the fallback.
+
+### Decision: no cache for web results
+
+Putting `web_search` behind `st.cache_data(ttl=…)` was considered and rejected:
+
+1. **The prefetch already hides the latency a cache would save.** A cache only
+   helps on a repeated query. On those queries the prefetch has already moved the
+   search off the critical path, so a cache hit would save little extra time.
+2. **Repeats are rare without logins.** The app is anonymous on purpose. Cache
+   hits would need two users to ask the same standalone question within the TTL.
+   Each cached entry would cost memory for a hit that will mostly never come.
+3. **It would bloat a shared process.** `st.cache_data` lives in the server
+   process, is shared by every session and is unbounded unless capped. On a
+   web-heavy app, nearly every question would add an entry. That is the same
+   unbounded growth the memory review flagged for `prepare_image` and
+   `extract_chunks`.
+4. **Search results go stale.** Camera firmware, prices and reviews change, so a
+   cached answer can be wrong in a way a fresh search would not be.
+
+So a prefetched result is used **at most once**, by the turn that started it, and
+then dropped. A result that isn't needed is never shown, never sent to a model and
+never stored: the transcript only records sources the ladder actually tried.
+
+### Measured result, stated honestly
+
+One real turn (*"What shutter speed should I use for a waterfall long exposure?"*):
+the search took 2.73 s in the background and the web rung waited 2.4 s for it. That
+saved about 0.3 s, because the only work it overlapped was the archive lookup
+(0.3 s).
+
+The saving equals the work done before the web rung. That work is small today:
+in **28 of 34** stored web turns, the archive returned nothing above the relevance
+floor, so the supervisor rejected it without a model call. In the other **6**, a
+model call graded an earlier rung, and those are the turns where the prefetch saves
+most.
+
+So the saving grows as the archive fills and more turns are graded before falling
+through to the web.
+
+### Costs accepted
+
+- **More DuckDuckGo requests.** Turns answered by the attached file or the archive
+  still send one search. `ddgs` has no API key and DuckDuckGo throttles busy IPs, so
+  this uses up the rate allowance faster. With 85% of ladder turns reaching the web
+  anyway, the extra requests are about 15% of searches.
+- **Privacy.** A question answered from the user's own manual is still sent to
+  DuckDuckGo. Before, it was sent only when nothing else could answer it.
+- **Concurrency in the pipeline.** This is the first background work in the graph.
+  It is kept to three small functions next to `web_search`.
+
+### If it needs to be narrowed later
+
+Two possible changes:
+- Skip the prefetch when the user has attached a manual. Those turns are the most
+  likely to waste the search and carry the highest privacy cost.
+- On the first turn of a conversation, where the raw message is already
+  standalone, start the search before triage to overlap the triage call too.
+
+---
+
+## 14. Dropping PyTorch, and adding keyword search next to vector search
+
+### The problem
+
+The embedding model, `all-MiniLM-L6-v2`, is about 22 MB. Running it through
+`sentence-transformers` pulled in PyTorch and Hugging Face `transformers`: **536 MB
++ 111 MB** of the 1.8 GB venv, plus scikit-learn, SciPy and SymPy. All of that was
+loaded to turn a sentence into 384 numbers. The cost lands on a deployed app's
+install time, cold start and memory.
+
+Separately, retrieval was vector-only. Embeddings capture meaning, but they blur
+exact strings. To an embedding model "a6700", "R6 II" and "X-T5" are near-synonyms.
+To a photographer they are different cameras with different menus.
+
+### What was built
+
+**Embeddings on ONNX, with a different model.** `app/data/embeddings.py` wraps
+[fastembed](https://github.com/qdrant/fastembed) as a LangChain `Embeddings`. The
+model is now `BAAI/bge-small-en-v1.5`: also 384 dimensions, about 67 MB, and running
+on ONNX Runtime, which Chroma already depended on.
+
+- `sentence-transformers`, `langchain-huggingface`, PyTorch, `transformers`,
+  scikit-learn, SciPy and SymPy were removed. The venv went from **1.8 GB to 929 MB**.
+- A full turn (embedding model, Chroma, graph and four Groq clients) peaked at
+  **447 MB** of memory.
+- The LangChain `FastEmbedEmbeddings` wrapper was not used, because
+  `langchain-community` is being sunset. The wrapper is about 15 lines.
+
+**A new collection.** Vectors from two models can't be compared, so the collection
+name carries the model (`guides_bge_small_en_v1_5`). It uses cosine distance, so a
+relevance score is simply the cosine similarity. The original source files for the
+two archive chunks were no longer on disk, so `scripts/reembed_archive.py` re-embeds
+from the text Chroma had stored. It copies only `ingested_document` chunks, which
+leaves the demo chatbot's 19 leftover entries behind.
+
+**Hybrid search** (`app/data/search.py`):
+1. Vector search fetches 12 candidates and keeps those at or above the floor.
+2. BM25 keyword search fetches 12 candidates from an in-memory index, built from the
+   archive's stored text when the graph is compiled. BM25 is about 20 lines of
+   arithmetic, so there is no new dependency.
+3. The two ranked lists are merged by Reciprocal Rank Fusion, `1 / (60 + rank)`,
+   which needs only ranks, never comparable scores. The top 4 are kept.
+
+Attached manuals get the same two-way ranking, without a floor.
+
+### Problem found: the relevance floor didn't transfer
+
+bge scores sit high and close together. The same queries used to calibrate the old
+floor:
+
+| Query | MiniLM | bge-small |
+|---|---|---|
+| "Sony A7 IV landscape settings" (relevant) | 0.433 | 0.747 |
+| "Nikon Z9 autofocus menu" (not covered) | −0.096 | 0.655 |
+| "how do I bake sourdough bread" (off-topic) | −0.264 | 0.467 |
+
+Kept at 0.25, the floor would pass everything, sourdough included. Every turn would
+then pay a grader call to reject junk, which is the exact cost the floor exists to
+avoid (§2).
+
+Relevant queries scored 0.73–0.82 and the nearest misses 0.65–0.70. So the floor
+became **0.72**. The margin is narrow (0.729 relevant against 0.704 for "waterfall
+shutter speed"), and it is calibrated on two chunks, so it must be re-checked after
+a real ingest.
+
+### Decision: the keyword side may not bypass the floor on ordinary words
+
+BM25 almost always matches something. "camera" or "settings" appears in most
+photography chunks. If every keyword hit counted, the floor would never produce a
+miss.
+
+So a keyword-only hit is kept only when it shares a **model code** with the
+question: letters and digits together (`a6700`, `r5`, `xt5`), excluding lens and
+exposure values (`50mm`, `f/2.8`, `iso800`). Ordinary-word matches can still
+reorder hits the vector side found, but they never add one.
+
+### Measured result
+
+*"What white balance should I use on my R5?"* scores **0.609** against the Canon R5
+guide on vectors alone, below the floor. The turn would have gone to the web. BM25
+matched `r5`, `white` and `balance`, so the supervisor approved the guide and the
+turn was answered from the archive in 3.3 s, end to end. The prefetched web search
+(§13) was discarded unread. *"camera settings"* matched only ordinary words, so the
+keyword side added nothing, as intended.
+
+### Costs accepted
+
+- **Model download on a cold start.** The ONNX model downloads on first use into
+  `.cache/fastembed/` (or the temp folder if the project folder is read-only).
+  Locally that took about 55 s once. A host that wipes the disk on restart pays it
+  again. To limit this, the model is loaded on the first embed rather than at
+  start-up, and an empty archive skips the vector query entirely. So a deploy with
+  no ingested documents only loads the model when a user attaches a large manual.
+- **Restart after ingesting.** The BM25 index is built when the graph is compiled,
+  so new chunks are only keyword-searchable after the app restarts.
+- **A thin calibration.** The floor and the model-code rule were checked against a
+  two-chunk archive. Both need re-checking once a real corpus is ingested.
+- **The deployed archive.** `chroma_langchain_db/` is git-ignored, so a deployed copy
+  starts with an empty archive and every ladder turn goes to the web, whatever the
+  retrieval method.
 
 ---
 
@@ -615,6 +830,15 @@ Identified and deliberately not implemented, in rough priority order:
   patterns were tested against strings that carried the prefixes they matched, which is
   why they passed. Testing against the stored corpus found the gap; testing against
   invented examples had not.
+- **Overlap the work the data says is common, and don't cache what is read once.**
+  The web path is 85% of ladder turns, so it was taken off the critical path. Its
+  results are used once by the turn that started them, so a cache would only add
+  memory.
+- **A threshold belongs to a model, not to the app.** Swapping the embedding model
+  moved unrelated text from −0.26 to 0.47, and a floor carried over unchanged would
+  have let everything through.
+- **Embeddings blur exact strings, and BM25 matches them.** Merge the two by rank,
+  and don't let the keyword side bypass a gate on words every document contains.
 - **Validate at the point of entry, not the point of display.** Scrubbing the answer
   does nothing for a secret already written to the transcript database and the trace
   service three nodes earlier.

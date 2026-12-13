@@ -56,15 +56,21 @@ Multi-Agent-Photography-Assistant/
 ├── chroma_langchain_db/       # Persisted vector database
 ├── conversations.db           # Recorded transcripts (SQLite fallback)
 └── Documentation/             # This folder
-    ├── README.md             # Overview
-    ├── ARCHITECTURE.md       # System architecture and routing logic
-    ├── SETUP.md              # Installation & setup guide
-    ├── COMPONENTS.md         # Detailed component explanation
-    ├── PROMPTS.md            # System prompt design + change log
-    ├── USAGE.md              # How to use and customize
-    ├── OBSERVABILITY.md      # LangSmith tracing + conversation recording
-    ├── TECHNICAL_CHALLENGES.md    # Problems hit, evidence, and decisions made
-    └── IMPLEMENTATION_SUMMARY.md  # Full summary + change log
+    ├── README.md                       # Overview (this file)
+    ├── Getting-Started/
+    │   ├── SETUP.md                    # Installation & setup guide
+    │   └── USAGE.md                    # How to use and customize
+    ├── Architecture/
+    │   ├── ARCHITECTURE.md             # System architecture and routing logic
+    │   ├── COMPONENTS.md               # Detailed component explanation
+    │   ├── PROMPTS.md                  # System prompt design + change log
+    │   ├── OBSERVABILITY.md            # LangSmith tracing + conversation recording
+    │   └── MEMORY_ARCHITECTURE.html    # Every memory structure: scope, lifetime, readers
+    ├── Photo-Editing/                  # The photo-editing feature (start at its README.md)
+    └── Project-History/
+        ├── TECHNICAL_CHALLENGES.md     # Problems hit, evidence, and decisions made
+        ├── IMPLEMENTATION_SUMMARY.md   # Full summary + change log
+        └── GROUNDING_PLAN.html         # Grounding plan
 ```
 
 ## Quick Start
@@ -76,7 +82,7 @@ Multi-Agent-Photography-Assistant/
 
 2. **Setup Environment:**
    - Create `.env` with your Groq API key
-   - See `SETUP.md` for details
+   - See [SETUP.md](Getting-Started/SETUP.md) for details
 
 3. **Add Documents** (optional — the web fallback works without them):
    Copy camera manuals, photography guides, or any reference files into `documents/`.
@@ -128,7 +134,8 @@ agent's working.
 - **LangGraph**: Agent workflow orchestration, including conditional edges and cycles
 - **ChromaDB**: Vector database for knowledge storage
 - **Groq API**: LLM backend (`openai/gpt-oss-120b`)
-- **Sentence Transformers**: Embedding model (all-MiniLM-L6-v2)
+- **fastembed**: Embedding model (`BAAI/bge-small-en-v1.5`) on ONNX Runtime, no PyTorch
+- **BM25 + Reciprocal Rank Fusion**: keyword search alongside vector search (`app/data/search.py`)
 - **ddgs**: DuckDuckGo search for the web fallback
 - **LangChain**: Core LLM abstractions
 - **LangSmith**: Tracing and evaluation
@@ -137,11 +144,13 @@ agent's working.
 
 ## Where to Read Next
 
-- New to the project → `SETUP.md`
-- Want to understand the routing → `ARCHITECTURE.md`
-- Want line-by-line detail → `COMPONENTS.md`
-- Want to edit a system prompt, or see how they're written → `PROMPTS.md`
-- Want to use or customize it → `USAGE.md`
-- Want traces, stored conversations, or training exports → `OBSERVABILITY.md`
-- Want the problems hit and why they were solved that way → `TECHNICAL_CHALLENGES.md`
-- Want the full change history → `IMPLEMENTATION_SUMMARY.md`
+- New to the project → [SETUP.md](Getting-Started/SETUP.md)
+- Want to understand the routing → [ARCHITECTURE.md](Architecture/ARCHITECTURE.md)
+- Want line-by-line detail → [COMPONENTS.md](Architecture/COMPONENTS.md)
+- Want to edit a system prompt, or see how they're written → [PROMPTS.md](Architecture/PROMPTS.md)
+- Want to use or customize it → [USAGE.md](Getting-Started/USAGE.md)
+- Want traces, stored conversations, or training exports → [OBSERVABILITY.md](Architecture/OBSERVABILITY.md)
+- Want the problems hit and why they were solved that way → [TECHNICAL_CHALLENGES.md](Project-History/TECHNICAL_CHALLENGES.md)
+- Want the full change history → [IMPLEMENTATION_SUMMARY.md](Project-History/IMPLEMENTATION_SUMMARY.md)
+- Want to know where the app keeps memory → [MEMORY_ARCHITECTURE.html](Architecture/MEMORY_ARCHITECTURE.html)
+- Want the photo-editing feature → [Photo-Editing/README.md](Photo-Editing/README.md)

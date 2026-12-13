@@ -47,17 +47,17 @@ that won.
 | Document | What's in it |
 |---|---|
 | [Documentation/README.md](Documentation/README.md) | Overview, project structure, quick start |
-| [Documentation/SETUP.md](Documentation/SETUP.md) | **Installation, API keys, and how to run it** |
-| [Documentation/ARCHITECTURE.md](Documentation/ARCHITECTURE.md) | The escalation ladder, routing logic, LangGraph flow |
-| [Documentation/COMPONENTS.md](Documentation/COMPONENTS.md) | Each module explained in detail |
-| [Documentation/PROMPTS.md](Documentation/PROMPTS.md) | How the system prompts are written, and what changed |
-| [Documentation/USAGE.md](Documentation/USAGE.md) | Using the app and customizing it |
-| [Documentation/OBSERVABILITY.md](Documentation/OBSERVABILITY.md) | LangSmith tracing and conversation recording |
-| [Documentation/IMPLEMENTATION_SUMMARY.md](Documentation/IMPLEMENTATION_SUMMARY.md) | Full summary and change log |
+| [Documentation/Getting-Started/SETUP.md](Documentation/Getting-Started/SETUP.md) | **Installation, API keys, and how to run it** |
+| [Documentation/Architecture/ARCHITECTURE.md](Documentation/Architecture/ARCHITECTURE.md) | The escalation ladder, routing logic, LangGraph flow |
+| [Documentation/Architecture/COMPONENTS.md](Documentation/Architecture/COMPONENTS.md) | Each module explained in detail |
+| [Documentation/Architecture/PROMPTS.md](Documentation/Architecture/PROMPTS.md) | How the system prompts are written, and what changed |
+| [Documentation/Getting-Started/USAGE.md](Documentation/Getting-Started/USAGE.md) | Using the app and customizing it |
+| [Documentation/Architecture/OBSERVABILITY.md](Documentation/Architecture/OBSERVABILITY.md) | LangSmith tracing and conversation recording |
+| [Documentation/Project-History/IMPLEMENTATION_SUMMARY.md](Documentation/Project-History/IMPLEMENTATION_SUMMARY.md) | Full summary and change log |
 | [deliverables/README.md](deliverables/README.md) | Project write-up: problem, design decisions, limits |
 | [deliverables/AI_NOTE.md](deliverables/AI_NOTE.md) | Notes on AI assistance during development |
 
-> **Want to run it locally?** Start at [Documentation/SETUP.md](Documentation/SETUP.md).
+> **Want to run it locally?** Start at [Documentation/Getting-Started/SETUP.md](Documentation/Getting-Started/SETUP.md).
 
 ### Code
 
@@ -65,20 +65,23 @@ that won.
 |---|---|
 | [streamlit_app.py](streamlit_app.py) | **The application entry point** — wires the page together from `app/` |
 | [app/settings.py](app/settings.py) | Fixed model, retrieval and history settings |
-| [app/prompts.py](app/prompts.py) | Every prompt the agents use |
-| [app/pipeline.py](app/pipeline.py) | The agent pipeline (LangGraph escalation ladder) |
-| [app/guardrails.py](app/guardrails.py) | Deterministic checks on a finished answer |
-| [app/loaders.py](app/loaders.py) | Document loaders shared by the app and the ingestion CLI |
-| [app/resources.py](app/resources.py) | Cached embeddings, vector store and compiled graph |
-| [app/attachments.py](app/attachments.py) | Uploaded files → session-only context |
-| [app/conversation_store.py](app/conversation_store.py) | Durable transcript store (SQLite / Postgres) |
+| [app/agents/prompts.py](app/agents/prompts.py) | Every prompt the agents use |
+| [app/agents/pipeline.py](app/agents/pipeline.py) | The agent pipeline (LangGraph escalation ladder) |
+| [app/agents/guardrails.py](app/agents/guardrails.py) | Deterministic checks on a finished answer |
+| [app/data/loaders.py](app/data/loaders.py) | Document loaders shared by the app and the ingestion CLI |
+| [app/data/embeddings.py](app/data/embeddings.py) | Embedding model (bge-small on ONNX, no PyTorch) and the vector store |
+| [app/data/search.py](app/data/search.py) | Hybrid search: BM25 keyword search + vector search, fused by rank |
+| [app/data/resources.py](app/data/resources.py) | Cached embeddings, vector store and compiled graph |
+| [app/data/attachments.py](app/data/attachments.py) | Uploaded files → session-only context |
+| [app/data/conversation_store.py](app/data/conversation_store.py) | Durable transcript store (SQLite / Postgres) |
 | [app/observability.py](app/observability.py) | LangSmith tracing setup and run metadata |
-| [app/sessions.py](app/sessions.py) | Chat sessions held in session state |
-| [app/theme.py](app/theme.py) | Styling: palette, CSS, layout helpers |
-| [app/camera_images.py](app/camera_images.py) | Camera photos for the side panel |
-| [app/sidebar.py](app/sidebar.py) | Sidebar: new conversation, manual upload, recent chats |
-| [app/chat.py](app/chat.py) | Rendering past turns and answering a new one |
+| [app/ui/sessions.py](app/ui/sessions.py) | Chat sessions held in session state |
+| [app/ui/theme.py](app/ui/theme.py) | Styling: palette, CSS, layout helpers |
+| [app/ui/camera_images.py](app/ui/camera_images.py) | Camera photos for the side panel |
+| [app/ui/sidebar.py](app/ui/sidebar.py) | Sidebar: new conversation, manual upload, recent chats |
+| [app/ui/chat.py](app/ui/chat.py) | Rendering past turns and answering a new one |
 | [scripts/ingest_documents.py](scripts/ingest_documents.py) | Ingestion CLI — folder of documents → vector database |
+| [scripts/reembed_archive.py](scripts/reembed_archive.py) | Re-embed the archive after an embedding model change |
 | [scripts/export_conversations.py](scripts/export_conversations.py) | Export recorded turns for evaluation or training |
 | [evals/run_golden.py](evals/run_golden.py) | Runs the golden dataset through the pipeline, without the UI |
 | [demo/multiagent_chatbot.py](demo/multiagent_chatbot.py) | Legacy terminal chatbot — older, simpler flow |
@@ -92,5 +95,5 @@ Start with [streamlit_app.py](streamlit_app.py) — everything the live app does
 
 ## Stack
 
-LangGraph · LangChain · ChromaDB · Groq (`gpt-oss-120b`) · `all-MiniLM-L6-v2` embeddings ·
+LangGraph · LangChain · ChromaDB · Groq (`gpt-oss-120b`) · `bge-small-en-v1.5` embeddings (fastembed, no PyTorch) · hybrid BM25 + vector search ·
 DuckDuckGo search · Streamlit · LangSmith

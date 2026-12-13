@@ -2,15 +2,15 @@
 
 ## The server
 
-`app/image_tools_server.py` is a [FastMCP](https://github.com/modelcontextprotocol/python-sdk)
+`app/imaging/image_tools_server.py` is a [FastMCP](https://github.com/modelcontextprotocol/python-sdk)
 server named `photo-editor`. The app starts it over **stdio** for each edit:
 
 ```python
-# app/image_editing.py
+# app/imaging/image_editing.py
 MultiServerMCPClient({"photo-editor": {
     "transport": "stdio",
     "command": sys.executable,                 # the app's own Python / venv
-    "args": ["-m", "app.image_tools_server"],
+    "args": ["-m", "app.imaging.image_tools_server"],
     "cwd": PROJECT_ROOT,
     "env": {"PHOTO_EDIT_WORKDIR": "<conversation's working folder>"},
 }})
@@ -22,7 +22,7 @@ call. The server logs at WARNING, so tool calls don't clutter the app console.
 Run it by hand (for example with the MCP Inspector):
 
 ```bash
-PHOTO_EDIT_WORKDIR=/tmp/edits python -m app.image_tools_server
+PHOTO_EDIT_WORKDIR=/tmp/edits python -m app.imaging.image_tools_server
 ```
 
 ## Conventions shared by every tool
@@ -51,7 +51,7 @@ PHOTO_EDIT_WORKDIR=/tmp/edits python -m app.image_tools_server
 | `crop_to_aspect_ratio` | `ratio` ("1:1", "4:5", "3:2", "16:9" …), `anchor_x`, `anchor_y` 0…1 | Largest crop at that ratio; anchors place it (0.5/0.5 = centred). |
 | `rotate` | `degrees` (+ = clockwise) | 90/180/270 turn exactly; anything within ±45 straightens and crops away the empty corners. |
 
-## How each edit is computed (`app/image_ops.py`)
+## How each edit is computed (`app/imaging/image_ops.py`)
 
 All edits work on RGB float32 arrays in [0, 1] and are clipped only when saved.
 
@@ -69,9 +69,9 @@ All edits work on RGB float32 arrays in [0, 1] and are clipped only when saved.
 
 ## Adding a tool
 
-1. Write the edit in `app/image_ops.py`: `def my_edit(arr, ...) -> (arr, label)`, with
+1. Write the edit in `app/imaging/image_ops.py`: `def my_edit(arr, ...) -> (arr, label)`, with
    range checks via `_check`.
-2. Expose it in `app/image_tools_server.py` with `@mcp.tool()` and `_apply(image_id,
+2. Expose it in `app/imaging/image_tools_server.py` with `@mcp.tool()` and `_apply(image_id,
    ops.my_edit, ...)`. The docstring is what both agents read, so put ranges and a
    typical value in it.
 3. Nothing else: Agent 1's tool list is read from the server at runtime, and Agent 2

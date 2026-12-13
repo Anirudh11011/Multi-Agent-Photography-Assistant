@@ -256,29 +256,56 @@ LangGraph's default recursion limit of 25.
 
 ### How a query finds documents
 
-Retrieval is **semantic**, not keyword-based. The query is embedded into a
-384-dimensional vector and compared against every stored chunk; the `k=4` nearest are
-returned with relevance scores, and anything below `RELEVANCE_FLOOR` is dropped.
+Retrieval is **hybrid**: vector search and BM25 keyword search run side by side
+(`app/data/search.py`, `ArchiveSearch`).
+
+1. **Vector search.** The query is embedded with `BAAI/bge-small-en-v1.5` (384
+   dimensions). The 12 nearest chunks (`k × 3`) come back with their cosine
+   similarity. Anything below `RELEVANCE_FLOOR` is dropped.
+2. **Keyword search.** BM25 scores the query's terms against an in-memory index of
+   every ingested chunk. The index is built from Chroma's stored text when the graph
+   is compiled.
+3. **The floor still decides what counts.** A keyword-only hit is kept only if it
+   shares a **model code** with the question: letters and digits together, such as
+   `a6700`, `r5` or `xt5`. Lens and exposure values like `50mm`, `f/2.8` and `iso800`
+   don't count. A match on ordinary words (`camera`, `settings`) can reorder hits but
+   never adds one. Otherwise nearly every question would match something, and the
+   floor would stop saving grader calls.
+4. **Reciprocal Rank Fusion.** The two ranked lists are merged by rank,
+   `1 / (60 + rank)`, so the vector and BM25 scores never have to be compared. The
+   top `k=4` are kept.
+
+Each hit's header in the context shows why it was found:
+`[built-in guide · relevance 0.75 · keywords: a7, iv, sony]`.
+
+**Why keyword search:** embedding models treat model codes as near-synonyms.
+Measured on the archive, *"R5 white balance"* scores only 0.61 against the Canon R5
+guide, below the floor. BM25 matches the literal `r5`, so the turn is answered from
+the guide instead of falling through to the web.
 
 ### The relevance floor
 
-`RELEVANCE_FLOOR = 0.25`. Chroma's relevance score is derived from distance and, in
-this configuration, **can go negative** for unrelated text. Measured against the
-project's own two-document corpus:
+`RELEVANCE_FLOOR = 0.72`. The collection uses cosine distance
+(`hnsw:space: cosine`), so a relevance score is the cosine similarity. Measured
+against the project's two-chunk corpus with `bge-small-en-v1.5`:
 
-| Query | Top scores |
-|---|---|
-| "Sony A7 IV landscape settings" | 0.433, 0.203 |
-| "Nikon Z9 autofocus menu" | −0.096, −0.191 |
-| "how do I bake sourdough bread" | −0.264, −0.444 |
+| Query | Top vector scores | Result |
+|---|---|---|
+| "Sony A7 IV landscape settings" | 0.747, 0.729 | 2 hits |
+| "Canon R5 mountain landscape" | 0.821, 0.669 | 1 hit |
+| "R5 white balance" | 0.609 | 1 hit, through the `r5` keyword |
+| "best shutter speed for a waterfall" | 0.704 | miss |
+| "Nikon Z9 autofocus menu" | 0.655 | miss (`z9` is not in the corpus) |
+| "how do I bake sourdough bread" | 0.467 | miss |
 
-The separation is wide, which is what makes a single threshold workable. Because scores
-fall outside `[0, 1]`, LangChain emits a range warning; it is suppressed deliberately
-at the call site, since negative scores are exactly the signal being used.
+bge scores sit high and close together. Unrelated text still scores about 0.45, so
+the old MiniLM floor of 0.25 would let everything through. The gap between a
+matching guide (≥ 0.73) and the nearest miss (0.70) is narrow. That is part of why
+keyword search was added next to it.
 
-> **This number is corpus-specific.** It was calibrated against a two-chunk corpus with
-> `all-MiniLM-L6-v2`. Re-check it after ingesting a substantially larger corpus, or a
-> different embedding model.
+> **This number is corpus-specific.** It was calibrated against a two-chunk corpus.
+> Re-check it after ingesting a substantially larger corpus, or after changing
+> `EMBED_MODEL`.
 
 ### Two gates, not one
 
@@ -326,10 +353,14 @@ between the two files** — editing one does not change the other.
 
 ## Embedding Model
 
-- **Model**: `sentence-transformers/all-MiniLM-L6-v2`
+- **Model**: `BAAI/bge-small-en-v1.5` (~67 MB, downloaded once into `.cache/fastembed/`)
 - **Dimensions**: 384
 - **Purpose**: Ingestion, query retrieval, and in-memory ranking of attached files
-- **Provided by**: HuggingFaceEmbeddings (from LangChain)
+- **Provided by**: [fastembed](https://github.com/qdrant/fastembed) on ONNX Runtime,
+  wrapped as a LangChain `Embeddings` in `app/data/embeddings.py`. **No PyTorch.**
+- **Collection**: `guides_bge_small_en_v1_5`, cosine distance. The model is in the
+  name, so a model change creates a new collection.
+  `scripts/reembed_archive.py` copies the chunks across from the stored text.
 - **Important**: ingestion and query must use the *same* model, or the vectors are not
   comparable and retrieval returns noise
 - Loaded once per Streamlit server via `@st.cache_resource`, not per query
