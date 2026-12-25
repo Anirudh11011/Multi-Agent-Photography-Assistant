@@ -81,4 +81,5 @@ Highest ID used: DOC-1
 
 ## Recently done
 
+- Triage counts camera gear questions (prices, buying, accessories, specs, care) as `question`, not `outside`; prices only from sources.
 - Set up `CLAUDE.md`, this file and the area agents.

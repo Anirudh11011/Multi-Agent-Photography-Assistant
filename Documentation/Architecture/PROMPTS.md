@@ -59,16 +59,22 @@ or *"what if I shoot at 1/15 instead?"*, was forced into an eight-row settings t
 Anything off-topic went through three source searches before getting a refusal that told
 the user to attach their camera manual.
 
-Now the purpose is stated once: **help the user get the photograph they want**. Anything
-that serves it is in scope, including requests nobody anticipated. The intake step sorts
-each message into one of four kinds:
+Now the purpose is stated once: **help the user get the photograph they want**, and with
+the gear they take it with. Anything that serves it is in scope, including requests nobody
+anticipated, and so is any question about cameras, lenses or accessories (prices, which to
+buy, comparisons, care) even with no shot in mind. The intake step sorts each message into
+one of four kinds:
 
 | Kind | Example | What happens |
 |---|---|---|
 | `settings` | "What settings for a waterfall on my a6700?" | Full pipeline, four-section answer |
-| `question` | "What if I use 1/15 at f/8 with IBIS?", "Why are my photos blurry?", "Recover highlights in Lightroom?" | Full pipeline, free-form answer |
+| `question` | "What if I use 1/15 at f/8 with IBIS?", "Why are my photos blurry?", "Recover highlights in Lightroom?", "What does the a6700 cost now?", "Which travel tripod should I buy?" | Full pipeline, free-form answer |
 | `smalltalk` | "hi", "thanks, that worked!" | Friendly fixed reply, no search |
-| `outside` | "Give me a sourdough recipe", "Help with my Python homework" | Short redirect, no search |
+| `outside` | "Give me a sourdough recipe", "Help with my Python homework", "What does this laptop cost?" | Short redirect, no search |
+
+Prices come only from the reference material (in practice, web results), with where they
+came from and a note that they may have changed. The answer writer never quotes a price
+from memory, because the model's knowledge of prices is out of date.
 
 Two rules keep this from turning users away:
 
