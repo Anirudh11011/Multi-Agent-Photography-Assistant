@@ -8,3 +8,4 @@ chroma_langchain_db/
 conversations.db
 *.jsonl
 .cache/
+AZURE_DEPLOYMENT.md
