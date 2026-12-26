@@ -42,12 +42,17 @@ Nothing here touches Streamlit; resources.py holds the cached, compiled graph.
 """
 
 import os
+import re
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import warnings
-from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures import (Future, ThreadPoolExecutor, TimeoutError as FutureTimeout,
+                                wait)
 from typing import TypedDict
+from urllib.parse import parse_qs, urlsplit
 
 from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, START, END
@@ -55,10 +60,12 @@ from langgraph.graph import StateGraph, START, END
 from app.imaging import image_editing as editing
 from app.agents import prompts as P
 from app.data.search import ArchiveSearch, label as hit_label
-from app.agents.guardrails import check_format, redact_secrets, strip_invented_urls
+from app.agents.guardrails import (append_sources, check_format, normalise_url,
+                                   redact_secrets, split_sources_used,
+                                   strip_invented_urls)
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
-    WEB_RESULTS, WEB_PREFETCH_TIMEOUT, WEB_PREFETCH_WORKERS,
+    WEB_RESULTS, WEB_PREFETCH_TIMEOUT, WEB_PREFETCH_WORKERS, WEB_RESOLVE_TIMEOUT,
     REFUSAL, VISION_MODEL, VISION_TEMPERATURE,
     EDITOR_MODEL, EDIT_MAX_STEPS, IMAGE_MAX_EDGE, IMAGE_JPEG_QUALITY,
 )
@@ -88,6 +95,7 @@ class AgentState(TypedDict):
     web_prefetch: str    # key of this turn's background web search; "" when none
     analysis_1: str
     final_response: str
+    sources_used: str | None  # agent_2's SOURCES_USED value; None when it wrote none
     validation: list      # findings from the validate node, shown in the trace
     # Photo editing. edit_dir/edit_source_id name the working image the next edit
     # starts from (the latest edited version); both "" when editing is unavailable.
@@ -116,7 +124,8 @@ def initial_state(user_input: str, history: str, attached_context: str,
             "image_summary": image_summary, "previous_intent": previous_intent,
             "context": "", "source": "", "stages": stages, "stage": 0,
             "approved": False, "verdict": "", "attempts": [], "web_prefetch": "",
-            "analysis_1": "", "final_response": "", "validation": [],
+            "analysis_1": "", "final_response": "", "sources_used": None,
+            "validation": [],
             "mode": mode, "edit_dir": edit_dir, "edit_source_id": edit_source_id,
             "image_intent": "", "edit_plan": "", "edited_image_id": "",
             "edit_log": []}
@@ -142,19 +151,116 @@ def edit_answer(plan: dict, result: "editing.EditResult | None") -> str:
     return "\n\n".join(parts)
 
 
-def web_search(query: str) -> str:
-    """DuckDuckGo via ddgs — no API key, no account."""
+# Brave cloaks every organic link as "/go/v1/<token>": the token is encrypted and
+# only its page script can decode it, so it can only be followed. DuckDuckGo's HTML
+# page wraps the site URL in "?uddg=", which decodes locally.
+_BRAVE_CLOAK_RE = re.compile(r'^/go/v1/[\w-]{40,}$')
+_BRAVE_HOST = "search.brave.com"
+
+
+def _site_url(url: str) -> str:
+    """`url` if it is an absolute http(s) URL with a host, else ""."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    return url if parts.scheme in ("http", "https") and parts.hostname else ""
+
+
+def _decode_href(href: str) -> str:
+    """The site URL an href stands for, when it can be read without a request.
+    "" means it must be followed (a Brave cloak) or cannot be recovered at all."""
+    href = (href or "").strip()
+    if href.startswith("//"):                       # protocol-relative
+        href = "https:" + href
+    try:
+        uddg = parse_qs(urlsplit(href).query).get("uddg")
+    except ValueError:
+        uddg = None
+    if uddg:                                        # DuckDuckGo redirect wrapper
+        return _site_url(uddg[0].strip())
+    return _site_url(href)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):    # report the 3xx, don't follow it
+        return None
+
+
+# No cookie processor: nothing from the search engine is kept between requests.
+_redirect_opener = urllib.request.build_opener(_NoRedirect)
+# One pool for every turn's cloaked links, so threads are reused and capped.
+_resolve_pool = ThreadPoolExecutor(max_workers=WEB_PREFETCH_WORKERS * WEB_RESULTS,
+                                   thread_name_prefix="web-resolve")
+
+
+def _follow_cloak(href: str) -> str:
+    """Ask Brave once where a cloaked link points; "" unless it answers with a
+    redirect to an absolute URL off its own host."""
+    request = urllib.request.Request(f"https://{_BRAVE_HOST}{href}",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with _redirect_opener.open(request, timeout=WEB_RESOLVE_TIMEOUT):
+            return ""                               # 200: a page, not a redirect
+    except urllib.error.HTTPError as exc:
+        location = exc.headers.get("Location", "") if 300 <= exc.code < 400 else ""
+        exc.close()
+    except Exception:                               # timeout, refused, TLS, …
+        return ""
+    url = _site_url(location.strip())
+    return url if url and urlsplit(url).hostname != _BRAVE_HOST else ""
+
+
+def _resolve_hrefs(hrefs: list[str]) -> list[str]:
+    """The site URL for each href, "" where none could be found. Cloaked links are
+    followed in parallel, each within WEB_RESOLVE_TIMEOUT."""
+    urls = [_decode_href(h) for h in hrefs]
+    futures = {_resolve_pool.submit(_follow_cloak, h.strip()): i
+               for i, h in enumerate(hrefs)
+               if not urls[i] and _BRAVE_CLOAK_RE.match(h.strip())}
+    done, not_done = wait(futures, timeout=WEB_RESOLVE_TIMEOUT + 0.5)
+    for future in not_done:
+        future.cancel()                             # not started yet: skip it
+    for future in done:
+        urls[futures[future]] = future.result()
+    return urls
+
+
+def _ddgs_search(query: str) -> list[dict] | str:
+    """The raw ddgs results, or a __SEARCH_FAILED__ string. No link is followed
+    here, so a search the turn ends up discarding costs no extra requests."""
     try:
         from ddgs import DDGS
-        results = DDGS().text(query, max_results=WEB_RESULTS)
+        return list(DDGS().text(query, max_results=WEB_RESULTS) or [])
     except Exception as exc:                       # offline, rate-limited, blocked
         return f"__SEARCH_FAILED__ {exc}"
-    blocks = []
-    for r in results:
+
+
+def _format_results(results: list[dict] | str) -> str:
+    """The context block for raw results. Every result reaches the grader with a
+    unique, absolute site URL or not at all, so an answer can never rest on a
+    source the reader cannot open. Results are numbered ([web result 1: …]) so
+    agent_2 can name the ones it used (SOURCES_USED)."""
+    if isinstance(results, str):
+        return results
+    urls = _resolve_hrefs([r.get("href") or "" for r in results])
+    blocks, seen = [], set()
+    for r, url in zip(results, urls):
+        key = normalise_url(url) if url else ""
+        if not key or key in seen:
+            continue
+        seen.add(key)
         title = (r.get("title") or "").strip()[:120]
-        blocks.append(f"[web result: {title}]\n{r.get('href', '')}\n"
+        blocks.append(f"[web result {len(blocks) + 1}: {title}]\n{url}\n"
                       f"{(r.get('body') or '').strip()}")
+    if not blocks:
+        return "__SEARCH_FAILED__ No results found."
     return "\n\n".join(blocks)
+
+
+def web_search(query: str) -> str:
+    """Search the web with ddgs (no API key, no account) and format the results."""
+    return _format_results(_ddgs_search(query))
 
 
 # ── Web search prefetch ──────────────────────────────────────
@@ -178,12 +284,13 @@ def start_web_prefetch(query: str) -> str:
         for stale in [k for k, (_, t) in _prefetched.items()
                       if now - t > 4 * WEB_PREFETCH_TIMEOUT]:
             del _prefetched[stale]
-        _prefetched[key] = (_prefetch_pool.submit(web_search, query), now)
+        _prefetched[key] = (_prefetch_pool.submit(_ddgs_search, query), now)
     return key
 
 
 def collect_web_prefetch(key: str, query: str) -> str:
-    """The prefetched result for `key`, waiting up to WEB_PREFETCH_TIMEOUT.
+    """The prefetched result for `key`, waiting up to WEB_PREFETCH_TIMEOUT, with
+    its cloaked links followed now that the turn needs it.
 
     No prefetch under that key (not started, or already swept) → search now.
     """
@@ -192,7 +299,7 @@ def collect_web_prefetch(key: str, query: str) -> str:
     if entry is None:
         return web_search(query)
     try:
-        return entry[0].result(timeout=WEB_PREFETCH_TIMEOUT)
+        return _format_results(entry[0].result(timeout=WEB_PREFETCH_TIMEOUT))
     except FutureTimeout:
         return f"__SEARCH_FAILED__ timed out after {WEB_PREFETCH_TIMEOUT}s"
 
@@ -413,18 +520,22 @@ def build_graph(vector_store):
 
     def agent_2(state: AgentState) -> AgentState:
         """The answer the reader sees, in the format for this kind of request."""
-        state["final_response"] = llm.invoke(P.answer_messages(
+        draft = llm.invoke(P.answer_messages(
             kind=state["kind"], source=state["source"], context=state["context"],
             brief=state["analysis_1"], history=state.get("history") or "",
             message=state["user_input"], question=state["question"],
         )).content
+        # The SOURCES_USED line is for validate only: taken out here, so no later
+        # reader (trace, transcript, evals) ever sees it.
+        state["final_response"], state["sources_used"] = split_sources_used(draft)
         return state
 
     def validate(state: AgentState) -> AgentState:
         """Deterministic guardrail on the answer — no model, no added latency.
 
         Credentials and invented links are repaired in place, because both are
-        things the reader must never see. A format lapse is only reported: it
+        things the reader must never see. A web answer gets its numbered Sources
+        list here, built from the results rather than written by the model. A format lapse is only reported: it
         cannot be fixed without another generation, and the answer is still
         useful without the missing heading.
         """
@@ -443,6 +554,13 @@ def build_graph(vector_store):
         # Only settings answers have a fixed template; questions are free-form.
         if state.get("kind") == "settings":
             findings.extend(check_format(answer))
+
+        # The model writes no sources, only a SOURCES_USED line naming the results it
+        # drew on (taken out by agent_2); the list is built from those results.
+        if state.get("source") == "web":
+            answer, notes = append_sources(answer, state.get("context") or "",
+                                           state.get("sources_used"))
+            findings.extend(notes)
 
         state["final_response"] = answer
         state["validation"] = findings

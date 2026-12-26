@@ -1,6 +1,6 @@
 """Output checks run by the pipeline's validate node.
 
-All three are deterministic: regex and set membership, no model call, so the
+All of them are deterministic: regex and set membership, no model call, so the
 validate node adds no measurable latency and cannot itself hallucinate.
 """
 
@@ -37,7 +37,7 @@ OPAQUE_TOKEN_RE = re.compile(
 )
 
 
-def _normalise_url(url: str) -> str:
+def normalise_url(url: str) -> str:
     """Strip what varies between a link in prose and the same link in a source."""
     url = url.rstrip('.,;:)]}>"\'').rstrip('/').lower()
     return re.sub(r'^https?://(www\.)?', '', url)
@@ -62,12 +62,89 @@ def strip_invented_urls(answer: str, context: str) -> tuple[str, list[str]]:
     The model is asked to cite only what it was given; anything else was
     invented, so it is cut rather than shown to someone who might click it.
     """
-    allowed = {_normalise_url(u) for u in URL_RE.findall(context)}
+    allowed = {normalise_url(u) for u in URL_RE.findall(context)}
     invented = [u for u in URL_RE.findall(answer)
-                if _normalise_url(u) not in allowed]
+                if normalise_url(u) not in allowed]
     for url in invented:
         answer = answer.replace(url, "[source link removed — not in the retrieved material]")
     return answer, invented
+
+
+SOURCES_HEADING = "**Sources**"
+# One web result block as pipeline.web_search writes it: numbered label, then the URL.
+_WEB_BLOCK_RE = re.compile(r'^\[web result (\d+): (.*?)\]\n([^\n]*)', re.M)
+# agent_2's machine line naming the web results it drew on, e.g. "SOURCES_USED: 1, 3".
+# Any markdown around the key is tolerated; the numbers are all that is read.
+_SOURCES_USED_RE = re.compile(r'^[^\w\n]*SOURCES[ _]USED[^\w\n]*:([^\n]*)$', re.M | re.I)
+# A source paragraph the model wrote anyway, at the very end of the answer.
+_MODEL_SOURCES_RE = re.compile(
+    r'(?:\A|\n[ \t]*\n)[ \t]*[*_]*Sources?[*_]*[ \t]*:[^\n]*(?:\n(?![ \t]*\n)[^\n]*)*\s*\Z',
+    re.I)
+# Markdown and Streamlit specials: "$" would otherwise start LaTeX in a price.
+_MD_SPECIAL_RE = re.compile(r'([\\`*_\[\]<>|$])')
+
+
+def web_sources(context: str) -> list[tuple[int, str, str]]:
+    """(number, title, url) of each web result in the context, in order. web_search
+    sends only results with a real, unique URL, so each number is one source."""
+    return [(int(number), title.strip() or url.strip(), url.strip())
+            for number, title, url in _WEB_BLOCK_RE.findall(context or "")]
+
+
+def split_sources_used(answer: str) -> tuple[str, str | None]:
+    """The answer without its SOURCES_USED line(s), and the value of the last one
+    (None when there is none). The line is for validate only, never for the reader."""
+    values = [m.group(1).strip(" \t*_`") for m in _SOURCES_USED_RE.finditer(answer or "")]
+    answer = _SOURCES_USED_RE.sub("", answer or "")
+    answer = re.sub(r'\n{3,}', "\n\n", answer).rstrip()
+    return answer, (values[-1] if values else None)
+
+
+def parse_sources_used(value: str) -> set[int] | None:
+    """The result numbers in a SOURCES_USED value; an empty set for "none"; None
+    when it names neither, so the caller can fall back."""
+    numbers = re.findall(r'\d+', value)
+    if numbers:
+        return {int(n) for n in numbers}
+    return set() if re.fullmatch(r'\W*(?:none|no|n/a)\W*', value, re.I) else None
+
+
+def append_sources(answer: str, context: str, used: str | None) -> tuple[str, list[str]]:
+    """Replace any source paragraph the model wrote with a numbered Sources list of
+    the web results it drew on, built from the results themselves so no link is
+    invented or mangled. `used` is agent_2's SOURCES_USED value (None: no line).
+    Returns the answer and findings for the trace.
+
+    Listed: the results `used` names, renumbered 1..n in result order. A missing
+    or unreadable value, or one naming no real result, lists all of them; "none"
+    lists nothing."""
+    answer = _MODEL_SOURCES_RE.sub("", answer).rstrip()
+    sources = web_sources(context)
+    if not sources:
+        return answer, []
+    cited = None if used is None else parse_sources_used(used)
+    if cited == set():
+        return answer, ["SOURCES_USED says no web result was used; no Sources list"]
+
+    findings: list[str] = []
+    listed = [s for s in sources if cited and s[0] in cited]
+    unknown = (cited or set()) - {number for number, _, _ in sources}
+    if unknown:
+        findings.append("SOURCES_USED named result(s) that don't exist, ignored: "
+                        + ", ".join(str(n) for n in sorted(unknown)))
+    if not listed:
+        reason = ("no SOURCES_USED line" if used is None else
+                  f"unreadable SOURCES_USED line ({used[:60]!r})" if cited is None else
+                  "SOURCES_USED named no real result")
+        findings.append(f"{reason}; listed all {len(sources)} web results")
+        listed = sources
+
+    lines = []
+    for i, (_, title, url) in enumerate(listed, 1):
+        text = _MD_SPECIAL_RE.sub(r'\\\1', title)
+        url = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+        lines.append(f"{i}. [{text}]({url})")
+    return f"{answer}\n\n{SOURCES_HEADING}\n\n" + "\n".join(lines), findings
 
 
 def redact_secrets(answer: str) -> tuple[str, list[str]]:

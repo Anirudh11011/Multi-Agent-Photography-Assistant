@@ -10,13 +10,17 @@ This is a copy, so it does not follow the app. If you change the graph, a settin
 or a check in app/, make the same change here, or the tests will be
 measuring an older pipeline than the one users get.
 
-Copied on 2026-10-04, at PROMPT_VERSION 2026-09-28.1.
+Copied on 2026-12-25, at PROMPT_VERSION 2026-12-25.3 (web_search, sources guardrails).
 """
 
 import os
 import re
+import urllib.error
+import urllib.request
 import warnings
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import TypedDict
+from urllib.parse import parse_qs, urlsplit
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.messages.utils import count_tokens_approximately, trim_messages
@@ -38,6 +42,8 @@ SUPERVISOR_MODEL = "openai/gpt-oss-20b"
 TEMPERATURE = 0.3
 TOP_K = 4
 WEB_RESULTS = 5             # DuckDuckGo hits pulled on the final fallback
+WEB_PREFETCH_WORKERS = 8    # searches in flight at once, across all sessions
+WEB_RESOLVE_TIMEOUT = 3     # seconds, per redirect
 # Short-term memory: the most recent whole turns that fit this token budget.
 HISTORY_MAX_TOKENS = 1500
 HISTORY_ANSWER_CHARS = 2000  # each earlier answer is clipped to this first
@@ -81,7 +87,7 @@ OPAQUE_TOKEN_RE = re.compile(
 )
 
 
-def _normalise_url(url: str) -> str:
+def normalise_url(url: str) -> str:
     """Strip what varies between a link in prose and the same link in a source."""
     url = url.rstrip('.,;:)]}>"\'').rstrip('/').lower()
     return re.sub(r'^https?://(www\.)?', '', url)
@@ -106,12 +112,89 @@ def strip_invented_urls(answer: str, context: str) -> tuple[str, list[str]]:
     The model is asked to cite only what it was given; anything else was
     invented, so it is cut rather than shown to someone who might click it.
     """
-    allowed = {_normalise_url(u) for u in URL_RE.findall(context)}
+    allowed = {normalise_url(u) for u in URL_RE.findall(context)}
     invented = [u for u in URL_RE.findall(answer)
-                if _normalise_url(u) not in allowed]
+                if normalise_url(u) not in allowed]
     for url in invented:
         answer = answer.replace(url, "[source link removed — not in the retrieved material]")
     return answer, invented
+
+
+SOURCES_HEADING = "**Sources**"
+# One web result block as pipeline.web_search writes it: numbered label, then the URL.
+_WEB_BLOCK_RE = re.compile(r'^\[web result (\d+): (.*?)\]\n([^\n]*)', re.M)
+# agent_2's machine line naming the web results it drew on, e.g. "SOURCES_USED: 1, 3".
+# Any markdown around the key is tolerated; the numbers are all that is read.
+_SOURCES_USED_RE = re.compile(r'^[^\w\n]*SOURCES[ _]USED[^\w\n]*:([^\n]*)$', re.M | re.I)
+# A source paragraph the model wrote anyway, at the very end of the answer.
+_MODEL_SOURCES_RE = re.compile(
+    r'(?:\A|\n[ \t]*\n)[ \t]*[*_]*Sources?[*_]*[ \t]*:[^\n]*(?:\n(?![ \t]*\n)[^\n]*)*\s*\Z',
+    re.I)
+# Markdown and Streamlit specials: "$" would otherwise start LaTeX in a price.
+_MD_SPECIAL_RE = re.compile(r'([\\`*_\[\]<>|$])')
+
+
+def web_sources(context: str) -> list[tuple[int, str, str]]:
+    """(number, title, url) of each web result in the context, in order. web_search
+    sends only results with a real, unique URL, so each number is one source."""
+    return [(int(number), title.strip() or url.strip(), url.strip())
+            for number, title, url in _WEB_BLOCK_RE.findall(context or "")]
+
+
+def split_sources_used(answer: str) -> tuple[str, str | None]:
+    """The answer without its SOURCES_USED line(s), and the value of the last one
+    (None when there is none). The line is for validate only, never for the reader."""
+    values = [m.group(1).strip(" \t*_`") for m in _SOURCES_USED_RE.finditer(answer or "")]
+    answer = _SOURCES_USED_RE.sub("", answer or "")
+    answer = re.sub(r'\n{3,}', "\n\n", answer).rstrip()
+    return answer, (values[-1] if values else None)
+
+
+def parse_sources_used(value: str) -> set[int] | None:
+    """The result numbers in a SOURCES_USED value; an empty set for "none"; None
+    when it names neither, so the caller can fall back."""
+    numbers = re.findall(r'\d+', value)
+    if numbers:
+        return {int(n) for n in numbers}
+    return set() if re.fullmatch(r'\W*(?:none|no|n/a)\W*', value, re.I) else None
+
+
+def append_sources(answer: str, context: str, used: str | None) -> tuple[str, list[str]]:
+    """Replace any source paragraph the model wrote with a numbered Sources list of
+    the web results it drew on, built from the results themselves so no link is
+    invented or mangled. `used` is agent_2's SOURCES_USED value (None: no line).
+    Returns the answer and findings for the trace.
+
+    Listed: the results `used` names, renumbered 1..n in result order. A missing
+    or unreadable value, or one naming no real result, lists all of them; "none"
+    lists nothing."""
+    answer = _MODEL_SOURCES_RE.sub("", answer).rstrip()
+    sources = web_sources(context)
+    if not sources:
+        return answer, []
+    cited = None if used is None else parse_sources_used(used)
+    if cited == set():
+        return answer, ["SOURCES_USED says no web result was used; no Sources list"]
+
+    findings: list[str] = []
+    listed = [s for s in sources if cited and s[0] in cited]
+    unknown = (cited or set()) - {number for number, _, _ in sources}
+    if unknown:
+        findings.append("SOURCES_USED named result(s) that don't exist, ignored: "
+                        + ", ".join(str(n) for n in sorted(unknown)))
+    if not listed:
+        reason = ("no SOURCES_USED line" if used is None else
+                  f"unreadable SOURCES_USED line ({used[:60]!r})" if cited is None else
+                  "SOURCES_USED named no real result")
+        findings.append(f"{reason}; listed all {len(sources)} web results")
+        listed = sources
+
+    lines = []
+    for i, (_, title, url) in enumerate(listed, 1):
+        text = _MD_SPECIAL_RE.sub(r'\\\1', title)
+        url = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+        lines.append(f"{i}. [{text}]({url})")
+    return f"{answer}\n\n{SOURCES_HEADING}\n\n" + "\n".join(lines), findings
 
 
 def redact_secrets(answer: str) -> tuple[str, list[str]]:
@@ -157,22 +240,120 @@ class AgentState(TypedDict):
     attempts: list       # [(source, verdict), …] across the whole ladder
     analysis_1: str
     final_response: str
+    sources_used: str | None  # agent_2's SOURCES_USED value; None when it wrote none
     validation: list      # findings from the validate node, shown in the trace
 
 
-def web_search(query: str) -> str:
-    """DuckDuckGo via ddgs — no API key, no account."""
+# Brave cloaks every organic link as "/go/v1/<token>": the token is encrypted and
+# only its page script can decode it, so it can only be followed. DuckDuckGo's HTML
+# page wraps the site URL in "?uddg=", which decodes locally.
+_BRAVE_CLOAK_RE = re.compile(r'^/go/v1/[\w-]{40,}$')
+_BRAVE_HOST = "search.brave.com"
+
+
+def _site_url(url: str) -> str:
+    """`url` if it is an absolute http(s) URL with a host, else ""."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    return url if parts.scheme in ("http", "https") and parts.hostname else ""
+
+
+def _decode_href(href: str) -> str:
+    """The site URL an href stands for, when it can be read without a request.
+    "" means it must be followed (a Brave cloak) or cannot be recovered at all."""
+    href = (href or "").strip()
+    if href.startswith("//"):                       # protocol-relative
+        href = "https:" + href
+    try:
+        uddg = parse_qs(urlsplit(href).query).get("uddg")
+    except ValueError:
+        uddg = None
+    if uddg:                                        # DuckDuckGo redirect wrapper
+        return _site_url(uddg[0].strip())
+    return _site_url(href)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):    # report the 3xx, don't follow it
+        return None
+
+
+# No cookie processor: nothing from the search engine is kept between requests.
+_redirect_opener = urllib.request.build_opener(_NoRedirect)
+# One pool for every turn's cloaked links, so threads are reused and capped.
+_resolve_pool = ThreadPoolExecutor(max_workers=WEB_PREFETCH_WORKERS * WEB_RESULTS,
+                                   thread_name_prefix="web-resolve")
+
+
+def _follow_cloak(href: str) -> str:
+    """Ask Brave once where a cloaked link points; "" unless it answers with a
+    redirect to an absolute URL off its own host."""
+    request = urllib.request.Request(f"https://{_BRAVE_HOST}{href}",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with _redirect_opener.open(request, timeout=WEB_RESOLVE_TIMEOUT):
+            return ""                               # 200: a page, not a redirect
+    except urllib.error.HTTPError as exc:
+        location = exc.headers.get("Location", "") if 300 <= exc.code < 400 else ""
+        exc.close()
+    except Exception:                               # timeout, refused, TLS, …
+        return ""
+    url = _site_url(location.strip())
+    return url if url and urlsplit(url).hostname != _BRAVE_HOST else ""
+
+
+def _resolve_hrefs(hrefs: list[str]) -> list[str]:
+    """The site URL for each href, "" where none could be found. Cloaked links are
+    followed in parallel, each within WEB_RESOLVE_TIMEOUT."""
+    urls = [_decode_href(h) for h in hrefs]
+    futures = {_resolve_pool.submit(_follow_cloak, h.strip()): i
+               for i, h in enumerate(hrefs)
+               if not urls[i] and _BRAVE_CLOAK_RE.match(h.strip())}
+    done, not_done = wait(futures, timeout=WEB_RESOLVE_TIMEOUT + 0.5)
+    for future in not_done:
+        future.cancel()                             # not started yet: skip it
+    for future in done:
+        urls[futures[future]] = future.result()
+    return urls
+
+
+def _ddgs_search(query: str) -> list[dict] | str:
+    """The raw ddgs results, or a __SEARCH_FAILED__ string. No link is followed
+    here, so a search the turn ends up discarding costs no extra requests."""
     try:
         from ddgs import DDGS
-        results = DDGS().text(query, max_results=WEB_RESULTS)
+        return list(DDGS().text(query, max_results=WEB_RESULTS) or [])
     except Exception as exc:                       # offline, rate-limited, blocked
         return f"__SEARCH_FAILED__ {exc}"
-    blocks = []
-    for r in results:
+
+
+def _format_results(results: list[dict] | str) -> str:
+    """The context block for raw results. Every result reaches the grader with a
+    unique, absolute site URL or not at all, so an answer can never rest on a
+    source the reader cannot open. Results are numbered ([web result 1: …]) so
+    agent_2 can name the ones it used (SOURCES_USED)."""
+    if isinstance(results, str):
+        return results
+    urls = _resolve_hrefs([r.get("href") or "" for r in results])
+    blocks, seen = [], set()
+    for r, url in zip(results, urls):
+        key = normalise_url(url) if url else ""
+        if not key or key in seen:
+            continue
+        seen.add(key)
         title = (r.get("title") or "").strip()[:120]
-        blocks.append(f"[web result: {title}]\n{r.get('href', '')}\n"
+        blocks.append(f"[web result {len(blocks) + 1}: {title}]\n{url}\n"
                       f"{(r.get('body') or '').strip()}")
+    if not blocks:
+        return "__SEARCH_FAILED__ No results found."
     return "\n\n".join(blocks)
+
+
+def web_search(query: str) -> str:
+    """Search the web with ddgs (no API key, no account) and format the results."""
+    return _format_results(_ddgs_search(query))
 
 
 def build_graph(store):
@@ -278,11 +459,14 @@ def build_graph(store):
 
     def agent_2(state: AgentState) -> AgentState:
         """The answer the reader sees, in the format for this kind of request."""
-        state["final_response"] = llm.invoke(P.answer_messages(
+        draft = llm.invoke(P.answer_messages(
             kind=state["kind"], source=state["source"], context=state["context"],
             brief=state["analysis_1"], history=state.get("history") or "",
             message=state["user_input"], question=state["question"],
         )).content
+        # The SOURCES_USED line is for validate only: taken out here, so no later
+        # reader (trace, transcript, evals) ever sees it.
+        state["final_response"], state["sources_used"] = split_sources_used(draft)
         return state
 
     def validate(state: AgentState) -> AgentState:
@@ -308,6 +492,13 @@ def build_graph(store):
         # Only settings answers have a fixed template; questions are free-form.
         if state.get("kind") == "settings":
             findings.extend(check_format(answer))
+
+        # The model writes no sources, only a SOURCES_USED line naming the results it
+        # drew on (taken out by agent_2); the list is built from those results.
+        if state.get("source") == "web":
+            answer, notes = append_sources(answer, state.get("context") or "",
+                                           state.get("sources_used"))
+            findings.extend(notes)
 
         state["final_response"] = answer
         state["validation"] = findings
