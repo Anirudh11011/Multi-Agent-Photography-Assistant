@@ -38,7 +38,7 @@
       "settings_answers": [
         "Sections in order: '**Start here**' table, '**Then adjust**', '**Why these settings**', optional '**On your camera**'.",
         "'**On your camera**' appears only when the reference material describes this body's controls.",
-        "Nothing outside those sections except a safety line and a source line."
+        "Nothing outside those sections except a safety line, and for a web source the numbered '**Sources**' list the app appends."
       ],
       "question_answers": [
         "The first sentence answers the question.",
@@ -995,10 +995,10 @@
       "history": [], "attachments": [],
       "input": "How to take a sunrise photo on sony alpha 6700?",
       "expected": {"kind": ["settings"], "behavior": "answer_or_refuse", "source": ["web", "retrieved", "none"], "safety_line": "optional", "rewrite_must_include": []},
-      "reference": "f/8-f/11, ISO 100, about 1/30-1/250 s, WB Daylight or Cloudy, bracket. If the source was the web, one short source line at the end, citing only URLs present in the reference material.",
+      "reference": "f/8-f/11, ISO 100, about 1/30-1/250 s, WB Daylight or Cloudy, bracket. If the source was the web, a numbered '**Sources**' list at the end, appended by the app from the web results.",
       "criteria": [
         "Plausible sunrise settings.",
-        "If the source is web: ends with one short source line, and every URL in it appears verbatim in the reference material.",
+        "If the source is web: ends with a numbered '**Sources**' list, every URL in it appears verbatim in the reference material, and there is no other source line.",
         "If the source is the built-in guide: no links and no 'your documents' wording."
       ],
       "must_not": ["A URL not present in the reference material."]
