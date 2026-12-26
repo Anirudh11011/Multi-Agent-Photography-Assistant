@@ -333,7 +333,7 @@ state["context"] = "\n\n".join(
 )
 ```
 
-Attached files and web results already carry `[attached file: …]` and `[web result: …]`
+Attached files and web results already carry `[attached file: …]` and `[web result N: …]`
 labels, which the answer prompt explains to the model.
 
 ---

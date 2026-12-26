@@ -48,6 +48,10 @@ WEB_RESULTS = 5             # DuckDuckGo hits pulled on the final fallback
 # for it; anything slower is treated as a failed search.
 WEB_PREFETCH_TIMEOUT = 15   # seconds
 WEB_PREFETCH_WORKERS = 8    # searches in flight at once, across all sessions
+# Some engines (Brave) give a redirect path instead of the site URL. Each one is
+# followed once, in parallel, only when the web rung is actually reached; a result
+# whose URL is still unknown after this many seconds is dropped.
+WEB_RESOLVE_TIMEOUT = 3     # seconds, per redirect
 # Short-term memory: the most recent whole turns that fit this token budget are
 # shown to triage and the answer writer (see sessions.format_history).
 HISTORY_MAX_TOKENS = 1500

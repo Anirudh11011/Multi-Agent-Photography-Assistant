@@ -166,21 +166,38 @@ Three things worth noting:
 
 ```python
 def web_search(query: str) -> str:
-    try:
-        from ddgs import DDGS
-        results = DDGS().text(query, max_results=WEB_RESULTS)
-    except Exception as exc:                       # offline, rate-limited, blocked
-        return f"__SEARCH_FAILED__ {exc}"
-    blocks = []
-    for r in results:
+    return _format_results(_ddgs_search(query))   # the prefetch splits these two
+
+def _format_results(results: list[dict] | str) -> str:
+    if isinstance(results, str):                   # __SEARCH_FAILED__ from _ddgs_search
+        return results
+    urls = _resolve_hrefs([r.get("href") or "" for r in results])
+    blocks, seen = [], set()
+    for r, url in zip(results, urls):
+        key = normalise_url(url) if url else ""
+        if not key or key in seen:
+            continue                               # no real URL, or a repeat: never graded
+        seen.add(key)
         title = (r.get("title") or "").strip()[:120]
-        blocks.append(f"[web result: {title}]\n{r.get('href', '')}\n"
+        blocks.append(f"[web result {len(blocks) + 1}: {title}]\n{url}\n"
                       f"{(r.get('body') or '').strip()}")
+    if not blocks:
+        return "__SEARCH_FAILED__ No results found."
     return "\n\n".join(blocks)
 ```
 
 **Input**: the standalone question from `triage`
-**Output**: formatted results, or a `__SEARCH_FAILED__` sentinel
+**Output**: numbered results, each with an absolute URL, or a `__SEARCH_FAILED__` sentinel
+
+`_resolve_hrefs` recovers the site URL when an engine gives something else: Brave's
+`/go/v1/<token>` links are encrypted, so each is requested once from
+`search.brave.com` without following the redirect, and its `Location` is used if it is
+an absolute URL off Brave's host. DuckDuckGo `?uddg=` wrappers are decoded locally.
+Requests run in parallel on one shared pool, each capped at `WEB_RESOLVE_TIMEOUT`.
+The prefetch thread runs only `_ddgs_search`; links are followed in
+`collect_web_prefetch`, so a search the turn discards costs no extra requests.
+Anything unresolved is dropped, so the answer can never rest on a source the reader
+cannot open.
 
 The sentinel rather than an exception is deliberate: a failed search should degrade to
 a refusal with a readable reason in the trace, not crash a run that has already spent
@@ -213,9 +230,13 @@ TECHNICAL_CHALLENGES.md §3). For the prompts themselves, how they're structured
 the before/after comparison, see [PROMPTS.md](PROMPTS.md).
 
 `SOURCE_NOTES` in `prompts.py` tells `agent_2` where its material came from. For a web
-answer it tells the model to write no sources or links: `validate` appends a numbered
-`**Sources**` list built from the web results themselves, so a link can't be invented
-or mangled.
+answer it tells the model to write no sources or links and to end with one machine line,
+`SOURCES_USED: 1, 3`, naming the numbered results it drew on (`none` if it used none).
+`agent_2` takes that line out of its own draft into `state["sources_used"]`, and
+`validate` appends a numbered `**Sources**` list of just those
+results, renumbered 1..n in result order and built from the results themselves, so a
+link can't be invented or mangled. Numbers that don't exist are ignored; a missing or
+unreadable line lists all results and adds a finding to the trace.
 
 > **Gap**: this node still sees neither `context` nor `user_input`. It works because
 > both analyses restate the question's substance, but the final wording is one step

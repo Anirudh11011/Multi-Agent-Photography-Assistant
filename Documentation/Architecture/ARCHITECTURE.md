@@ -156,8 +156,12 @@ this one is a real router. It calls the LLM and it decides where the graph goes 
 ### 5. **validate**
 - Deterministic checks: redacts credential-shaped strings, strips URLs not present in
   the context, and (for `settings` answers only) checks the four-section format
-- For a web answer, replaces any source line the model wrote with a numbered
-  `**Sources**` list built from the web results' titles and URLs (`append_sources`)
+- For a web answer, removes any source line the model wrote, then appends a numbered
+  `**Sources**` list of only the cited results, renumbered 1..n, each a `[title](url)`
+  link built from the results (`append_sources`). The citations come from
+  `state["sources_used"]`: agent_2 takes its `SOURCES_USED: 1, 3` line out of its own
+  draft, so the trace and transcript never show it. A missing or unreadable line lists
+  every result and adds a finding; `none` lists nothing
 
 ### 6. **redirect**
 - Fixed reply for `smalltalk` or `outside`; `source` is set to the same value
@@ -334,7 +338,14 @@ smaller chunks — are covered in `USAGE.md` → "Tuning Retrieval".
 ## Web Search Fallback
 
 - **Engine**: DuckDuckGo via the `ddgs` package — no API key, no account, free
-- **Depth**: `WEB_RESULTS = 5`, formatted as `[web result: title] / URL / snippet`
+- **Depth**: `WEB_RESULTS = 5`, formatted as `[web result N: title] / URL / snippet`
+- **Every result has a real URL or is dropped.** Brave (one of the engines ddgs's
+  `auto` backend rotates through) cloaks links as `/go/v1/<token>`, encrypted and only
+  decodable by its page script, so each one is followed once (no cookies,
+  `WEB_RESOLVE_TIMEOUT` per request, in parallel on a shared pool). This happens only
+  when the web rung collects the prefetch, so a discarded search sends no extra requests.
+  DuckDuckGo `?uddg=` wrappers are decoded locally. A result still without an absolute
+  http(s) URL never reaches the grader; if none are left, the search counts as failed
 - **Graded like any other rung** — search results are not trusted automatically
 - **Failure handling**: network errors, rate limits, and blocks are caught and surface
   in the trace as "Web search unavailable: …", which the supervisor treats as a

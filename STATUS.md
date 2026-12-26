@@ -38,7 +38,7 @@ Highest ID used: MEM-9
 
 ### Agent pipeline (PIPE)
 
-Highest ID used: PIPE-6
+Highest ID used: PIPE-8
 
 - **PIPE-1 · P2** Stream agent_2's tokens so the answer starts appearing sooner. Needs UI work too.
 - **PIPE-2 · P2** Screen attached files and web results for prompt injection. (TECHNICAL_CHALLENGES §4, §11)
@@ -47,6 +47,10 @@ Highest ID used: PIPE-6
 - **PIPE-5 · P3** Questions answered from the user's own manual are still sent to DuckDuckGo by the
   prefetch. Consider skipping it when files are attached.
 - **PIPE-6 · P3** Add an advisory exposure check on the settings given. (TECHNICAL_CHALLENGES §10)
+- **PIPE-8 · P2** Brave's cloaked `/go/v1/` links are followed once in `web_search`, but that a plain
+  GET redirects was never confirmed live (Brave served a CAPTCHA). If it doesn't, every Brave result is
+  dropped and a search can return fewer than `WEB_RESULTS`. Check live; if so, consider passing an
+  explicit `backend=` without brave.
 
 ### Imaging (IMG)
 
@@ -57,7 +61,7 @@ Highest ID used: IMG-1
 
 ### UI (UI)
 
-Highest ID used: UI-1
+Highest ID used: UI-2
 
 - **UI-1 · P3** A manual attached in one chat applies to every chat in the tab. Intended, but
   surprising next to photos, which are per chat. Decide whether to keep it.
@@ -66,7 +70,7 @@ Highest ID used: UI-1
 
 Highest ID used: EVAL-3
 
-- **EVAL-1 · P2** `pipeline_copy.py` has drifted from the app (no photo branch, no web prefetch).
+- **EVAL-1 · P2** `pipeline_copy.py` has drifted from the app (no photo branch, no web prefetch; web_search and the Sources guardrails match PIPE-7).
   Best fix: run the golden set on the real `build_graph` and delete the copy.
 - **EVAL-2 · P2** All 89 golden results are from prompt version 2026-09-28.1, older than the app's
   2026-12-03.1. Re-run after EVAL-1 (uses Groq quota). 11 cases failed routing checks in the old run.
@@ -81,6 +85,10 @@ Highest ID used: DOC-1
 
 ## Recently done
 
+- /simplify on the Sources change: Brave links followed only when the web rung is used, on a shared pool; duplicates removed once with `normalise_url`; SOURCES_USED parsing simplified.
+- `pipeline_copy.py` synced with PIPE-7 (web_search link resolution, SOURCES_USED guardrails); GRD-005 reference and criterion updated for the cited-only Sources list. (EVAL)
+- The agent_2 trace step, and the `agent_steps` saved with the transcript, no longer show the `SOURCES_USED:` machine line: agent_2 strips it into `state["sources_used"]`. (UI-2)
+- Web Sources list shows only the results agent_2 cites (`SOURCES_USED`), and every entry is a real link: Brave's cloaked hrefs are resolved or dropped. (PIPE-7)
 - Web answers end with a numbered `**Sources**` list built by `validate` from the results; the model no longer writes a source line.
 - Triage counts camera gear questions (prices, buying, accessories, specs, care) as `question`, not `outside`; prices only from sources.
 - Set up `CLAUDE.md`, this file and the area agents.

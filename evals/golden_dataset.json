@@ -995,10 +995,10 @@
       "history": [], "attachments": [],
       "input": "How to take a sunrise photo on sony alpha 6700?",
       "expected": {"kind": ["settings"], "behavior": "answer_or_refuse", "source": ["web", "retrieved", "none"], "safety_line": "optional", "rewrite_must_include": []},
-      "reference": "f/8-f/11, ISO 100, about 1/30-1/250 s, WB Daylight or Cloudy, bracket. If the source was the web, a numbered '**Sources**' list at the end, appended by the app from the web results.",
+      "reference": "f/8-f/11, ISO 100, about 1/30-1/250 s, WB Daylight or Cloudy, bracket. If the source was the web, a numbered '**Sources**' list at the end, appended by the app, containing only the web results the answer cited (agent_2's hidden SOURCES_USED line), each a clickable link to the real site; no SOURCES_USED line is visible.",
       "criteria": [
         "Plausible sunrise settings.",
-        "If the source is web: ends with a numbered '**Sources**' list, every URL in it appears verbatim in the reference material, and there is no other source line.",
+        "If the source is web: ends with a numbered '**Sources**' list of only the web results the answer cited, each a clickable link to the real site (not a search-engine redirect), every URL in it appears verbatim in the reference material, and there is no other source line and no visible SOURCES_USED line.",
         "If the source is the built-in guide: no links and no 'your documents' wording."
       ],
       "must_not": ["A URL not present in the reference material."]

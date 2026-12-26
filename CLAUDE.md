@@ -93,14 +93,16 @@ Changing the left side breaks the right side unless both change together.
 - **Photo turns** start at `image_router`: *ask* → vision model, *edit* → analyst then editor,
   *other* → triage and the normal ladder. `image_summarizer` runs first until the photo has a summary.
 - **Web search is prefetched** in a thread after triage. Results are read at most once and
-  deliberately not cached.
+  deliberately not cached. Only ddgs runs in the thread; Brave's cloaked `/go/v1/` links are
+  followed when the web rung collects it, and a result without a real URL is dropped.
 - **Do not set `max_tokens` on the grader.** It counts reasoning tokens, and a cut-off verdict
   comes back empty and reads as a rejection.
 - **Untrusted text goes only in the HumanMessage**, inside XML tags: user words, files, web
   results, history. Rules go in the SystemMessage.
 - `validate` is deterministic (no model): it redacts secrets, strips links absent from the
-  context, reports format lapses without fixing them, and appends a web answer's numbered
-  Sources list from the results (the model writes none).
+  context, and reports format lapses without fixing them. On a web answer it appends a
+  numbered Sources list of only the results agent_2 cited (`SOURCES_USED`, which agent_2
+  strips from its own output into `state["sources_used"]`).
 - No Streamlit in `app/agents/`. The graph has no checkpointer, so state lasts one turn.
 - Model names and thresholds live in `app/settings.py`. Prompts are tuned to model and
   temperature; re-check answers if either changes.

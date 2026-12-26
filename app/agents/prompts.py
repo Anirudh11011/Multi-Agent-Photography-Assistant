@@ -14,7 +14,7 @@ import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-PROMPT_VERSION = "2026-12-25.2"
+PROMPT_VERSION = "2026-12-25.3"
 
 REQUEST_KINDS = ("settings", "question", "smalltalk", "outside")
 
@@ -229,7 +229,7 @@ Each block of reference material is labelled with where it came from:
   camera: use its control names, menu paths and limits over anything you remember.
 - [built-in guide · relevance …] is ShutterAide's curated photography guide. The number
   is a retrieval score (higher means closer to the question), not a quality rating.
-- [web result: …] is a search result. It is useful but unvetted: prefer a
+- [web result N: …] is a search result. It is useful but unvetted: prefer a
   manufacturer's page or a manual over forums, and do not pass on a claim about a camera
   that looks implausible.
 How light and motion behave is general photographic knowledge; use your own. Facts about
@@ -567,9 +567,15 @@ SOURCE_NOTES = {
                   "from the user. Do not call it their documents, and do not add links."),
     "web": ("The reference material came from a live web search because neither the "
             "attached files nor the built-in guides covered this. Do not write a "
-            "source line, a list of sources or any links, and do not repeat the "
-            "[web result: …] labels: the app adds a numbered list of the web results "
-            "under your answer. Never invent a link."),
+            "source line, a list of sources or any links, and do not mention the "
+            "[web result N: …] labels or their numbers in the answer: the app adds a "
+            "numbered list of sources under it. Never invent a link. After the answer, "
+            "write one last line naming the results you actually drew facts from, by "
+            "their numbers, in exactly this form:\n"
+            "SOURCES_USED: 1, 3\n"
+            "List only results the answer relies on, not every result you were given. "
+            "If you used none of them, write SOURCES_USED: none. The app removes this "
+            "line before the reader sees the answer."),
 }
 
 SMALLTALK_REPLY = (

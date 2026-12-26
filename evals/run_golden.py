@@ -99,7 +99,8 @@ def run_case(case: dict, graph, P, pipeline, obs) -> dict:
              "attached_context": context,
              "context": "", "source": "", "stages": stages, "stage": 0,
              "approved": False, "verdict": "", "attempts": [],
-             "analysis_1": "", "final_response": "", "validation": []}
+             "analysis_1": "", "final_response": "", "sources_used": None,
+             "validation": []}
     config = obs.run_config(
         conversation_id=f"golden-{case['id']}", turn_index=0, run_name="golden_case",
         extra_metadata={"case_id": case["id"], "model": pipeline.MODEL_NAME,
