@@ -1,6 +1,6 @@
 """Output checks run by the pipeline's validate node.
 
-All three are deterministic: regex and set membership, no model call, so the
+All of them are deterministic: regex and set membership, no model call, so the
 validate node adds no measurable latency and cannot itself hallucinate.
 """
 
@@ -68,6 +68,50 @@ def strip_invented_urls(answer: str, context: str) -> tuple[str, list[str]]:
     for url in invented:
         answer = answer.replace(url, "[source link removed — not in the retrieved material]")
     return answer, invented
+
+
+SOURCES_HEADING = "**Sources**"
+# One web result block as pipeline.web_search writes it: label line, then the href.
+_WEB_BLOCK_RE = re.compile(r'^\[web result: (.*?)\]\n([^\n]*)', re.M)
+# A source paragraph the model wrote anyway, at the very end of the answer.
+_MODEL_SOURCES_RE = re.compile(
+    r'(?:\A|\n[ \t]*\n)[ \t]*[*_]*Sources?[*_]*[ \t]*:[^\n]*(?:\n(?![ \t]*\n)[^\n]*)*\s*\Z',
+    re.I)
+# Markdown and Streamlit specials: "$" would otherwise start LaTeX in a price.
+_MD_SPECIAL_RE = re.compile(r'([\\`*_\[\]<>|$])')
+
+
+def web_sources(context: str) -> list[tuple[str, str]]:
+    """(title, url) of each web result in the context, in order, without repeats.
+    A relative or missing href (some engines give "/go/v1/…") becomes url ""."""
+    seen, sources = set(), []
+    for title, href in _WEB_BLOCK_RE.findall(context or ""):
+        href = href.strip()
+        url = href if href.startswith(("http://", "https://")) else ""
+        title = title.strip() or url or "Web result"
+        key = _normalise_url(url) if url else title.lower()
+        if key not in seen:
+            seen.add(key)
+            sources.append((title, url))
+    return sources
+
+
+def append_sources(answer: str, context: str) -> str:
+    """Replace any source line the model wrote with a numbered Sources list built
+    from the web results themselves, so no link is invented or mangled."""
+    answer = _MODEL_SOURCES_RE.sub("", answer).rstrip()
+    sources = web_sources(context)
+    if not sources:
+        return answer
+    lines = []
+    for i, (title, url) in enumerate(sources, 1):
+        text = _MD_SPECIAL_RE.sub(r'\\\1', title)
+        if url:
+            url = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+            lines.append(f"{i}. [{text}]({url})")
+        else:
+            lines.append(f"{i}. {text}")
+    return f"{answer}\n\n{SOURCES_HEADING}\n\n" + "\n".join(lines)
 
 
 def redact_secrets(answer: str) -> tuple[str, list[str]]:

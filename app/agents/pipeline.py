@@ -55,7 +55,8 @@ from langgraph.graph import StateGraph, START, END
 from app.imaging import image_editing as editing
 from app.agents import prompts as P
 from app.data.search import ArchiveSearch, label as hit_label
-from app.agents.guardrails import check_format, redact_secrets, strip_invented_urls
+from app.agents.guardrails import (append_sources, check_format, redact_secrets,
+                                   strip_invented_urls)
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
     WEB_RESULTS, WEB_PREFETCH_TIMEOUT, WEB_PREFETCH_WORKERS,
@@ -424,7 +425,8 @@ def build_graph(vector_store):
         """Deterministic guardrail on the answer — no model, no added latency.
 
         Credentials and invented links are repaired in place, because both are
-        things the reader must never see. A format lapse is only reported: it
+        things the reader must never see. A web answer gets its numbered Sources
+        list here, built from the results rather than written by the model. A format lapse is only reported: it
         cannot be fixed without another generation, and the answer is still
         useful without the missing heading.
         """
@@ -443,6 +445,10 @@ def build_graph(vector_store):
         # Only settings answers have a fixed template; questions are free-form.
         if state.get("kind") == "settings":
             findings.extend(check_format(answer))
+
+        # The model writes no sources; the list comes from the web results themselves.
+        if state.get("source") == "web":
+            answer = append_sources(answer, state.get("context") or "")
 
         state["final_response"] = answer
         state["validation"] = findings

@@ -14,7 +14,7 @@ import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-PROMPT_VERSION = "2026-12-25.1"
+PROMPT_VERSION = "2026-12-25.2"
 
 REQUEST_KINDS = ("settings", "question", "smalltalk", "outside")
 
@@ -239,8 +239,9 @@ generically ("set the drive mode to continuous") rather than inventing a button 
 path. If the camera cannot do what the scene calls for, say so and give the closest
 thing it can do.
 Prices, deals and availability change constantly. Give them only as the reference
-material states them, say where they came from, and note that they may have changed;
-never quote a price from memory. If the material gives no price, say so plainly.
+material states them and note that they may have changed; never quote a price from
+memory. If the material gives no price, say so plainly. The sources are listed under
+the answer, so do not add links.
 </sources>
 
 <uncertainty>
@@ -286,8 +287,8 @@ This is a settings request. Format the answer in exactly this order:
 4. '**On your camera**': only if the reference material describes where these controls
    live on this specific body; two or three bullets. Omit the section otherwise.
 
-Write nothing outside those sections except the safety line and the source line when
-they apply: no preamble, no caveat before the table, no closing summary. Do not restate
+Write nothing outside those sections except the safety line when it applies: no
+preamble, no caveat before the table, no closing summary. Do not restate
 the scene brief, and do not repeat in prose a value that is already in the table.
 </answer_format>"""
 
@@ -565,10 +566,10 @@ SOURCE_NOTES = {
     "retrieved": ("The reference material came from ShutterAide's built-in guides, not "
                   "from the user. Do not call it their documents, and do not add links."),
     "web": ("The reference material came from a live web search because neither the "
-            "attached files nor the built-in guides covered this. Say so in one short "
-            "line at the end, citing only URLs that appear verbatim in the reference "
-            "material. If none appear there, name the source in words and give no URL. "
-            "Never invent a link."),
+            "attached files nor the built-in guides covered this. Do not write a "
+            "source line, a list of sources or any links, and do not repeat the "
+            "[web result: …] labels: the app adds a numbered list of the web results "
+            "under your answer. Never invent a link."),
 }
 
 SMALLTALK_REPLY = (
