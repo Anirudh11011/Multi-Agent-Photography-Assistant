@@ -81,5 +81,6 @@ Highest ID used: DOC-1
 
 ## Recently done
 
+- Web answers end with a numbered `**Sources**` list built by `validate` from the results; the model no longer writes a source line.
 - Triage counts camera gear questions (prices, buying, accessories, specs, care) as `question`, not `outside`; prices only from sources.
 - Set up `CLAUDE.md`, this file and the area agents.

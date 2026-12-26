@@ -99,7 +99,8 @@ Changing the left side breaks the right side unless both change together.
 - **Untrusted text goes only in the HumanMessage**, inside XML tags: user words, files, web
   results, history. Rules go in the SystemMessage.
 - `validate` is deterministic (no model): it redacts secrets, strips links absent from the
-  context, and reports format lapses without fixing them.
+  context, reports format lapses without fixing them, and appends a web answer's numbered
+  Sources list from the results (the model writes none).
 - No Streamlit in `app/agents/`. The graph has no checkpointer, so state lasts one turn.
 - Model names and thresholds live in `app/settings.py`. Prompts are tuned to model and
   temperature; re-check answers if either changes.
