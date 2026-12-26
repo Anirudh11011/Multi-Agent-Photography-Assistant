@@ -156,6 +156,8 @@ this one is a real router. It calls the LLM and it decides where the graph goes 
 ### 5. **validate**
 - Deterministic checks: redacts credential-shaped strings, strips URLs not present in
   the context, and (for `settings` answers only) checks the four-section format
+- For a web answer, replaces any source line the model wrote with a numbered
+  `**Sources**` list built from the web results' titles and URLs (`append_sources`)
 
 ### 6. **redirect**
 - Fixed reply for `smalltalk` or `outside`; `source` is set to the same value

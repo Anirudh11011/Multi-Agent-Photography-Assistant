@@ -212,9 +212,10 @@ The old `response_generator` node was folded into `agent_2` (see
 TECHNICAL_CHALLENGES.md §3). For the prompts themselves, how they're structured, and
 the before/after comparison, see [PROMPTS.md](PROMPTS.md).
 
-`SOURCE_NOTES` in `prompts.py` is what makes a web-sourced answer say so and cite only
-URLs it was actually given, instead of presenting searched material with the same
-authority as your own manuals.
+`SOURCE_NOTES` in `prompts.py` tells `agent_2` where its material came from. For a web
+answer it tells the model to write no sources or links: `validate` appends a numbered
+`**Sources**` list built from the web results themselves, so a link can't be invented
+or mangled.
 
 > **Gap**: this node still sees neither `context` nor `user_input`. It works because
 > both analyses restate the question's substance, but the final wording is one step
