@@ -9,7 +9,6 @@ langchain-text-splitters
 pypdf
 docx2txt
 streamlit
-ddgs
 
 # Photo editing: the MCP tool server and the tools it wraps
 # Pinned: mcp 2.x removed mcp.shared.context.RequestContext (still imported by

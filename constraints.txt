@@ -18,7 +18,6 @@ charset-normalizer==3.5.1
 chromadb==1.5.9
 click==8.4.2
 cryptography==50.0.2
-ddgs==9.15.0
 distro==1.9.0
 docx2txt==0.9
 durationpy==0.10

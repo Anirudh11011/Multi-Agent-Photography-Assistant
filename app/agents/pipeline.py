@@ -41,18 +41,18 @@ the analyst then decides every edit itself.
 Nothing here touches Streamlit; resources.py holds the cached, compiled graph.
 """
 
+import json
+import logging
 import os
-import re
 import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
 import warnings
-from concurrent.futures import (Future, ThreadPoolExecutor, TimeoutError as FutureTimeout,
-                                wait)
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import TypedDict
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, START, END
@@ -65,10 +65,12 @@ from app.agents.guardrails import (append_sources, check_format, normalise_url,
                                    strip_invented_urls)
 from app.settings import (
     MODEL_NAME, SUPERVISOR_MODEL, TEMPERATURE, TOP_K, RELEVANCE_FLOOR,
-    WEB_RESULTS, WEB_PREFETCH_TIMEOUT, WEB_PREFETCH_WORKERS, WEB_RESOLVE_TIMEOUT,
+    WEB_RESULTS, WEB_PREFETCH_TIMEOUT, WEB_PREFETCH_WORKERS, WEB_SEARCH_TIMEOUT,
     REFUSAL, VISION_MODEL, VISION_TEMPERATURE,
     EDITOR_MODEL, EDIT_MAX_STEPS, IMAGE_MAX_EDGE, IMAGE_JPEG_QUALITY,
 )
+
+log = logging.getLogger(__name__)
 
 VISION_NOT_CONFIGURED = (
     "Image analysis isn't set up yet: no vision model is configured. Set "
@@ -151,11 +153,24 @@ def edit_answer(plan: dict, result: "editing.EditResult | None") -> str:
     return "\n\n".join(parts)
 
 
-# Brave cloaks every organic link as "/go/v1/<token>": the token is encrypted and
-# only its page script can decode it, so it can only be followed. DuckDuckGo's HTML
-# page wraps the site URL in "?uddg=", which decodes locally.
-_BRAVE_CLOAK_RE = re.compile(r'^/go/v1/[\w-]{40,}$')
-_BRAVE_HOST = "search.brave.com"
+# ── Web search (Tavily) ──────────────────────────────────────
+# Tavily is a search API made for LLM apps: called from a server with a key, so a
+# cloud host's IP is not blocked the way scraped search pages are, and every
+# result comes with its real site URL. Called over plain HTTPS: no SDK to pin.
+_TAVILY_URL = "https://api.tavily.com/search"
+
+
+def _tavily_key() -> str:
+    """TAVILY_API_KEY from the environment (Azure App settings / .env), falling
+    back to Streamlit secrets. Read per search, so a key added later is picked up."""
+    key = os.getenv("TAVILY_API_KEY", "").strip().strip('"').strip("'")
+    if key:
+        return key
+    try:
+        import streamlit as st
+        return str(st.secrets.get("TAVILY_API_KEY", "")).strip()
+    except Exception:                               # not under Streamlit, no secrets
+        return ""
 
 
 def _site_url(url: str) -> str:
@@ -167,73 +182,41 @@ def _site_url(url: str) -> str:
     return url if parts.scheme in ("http", "https") and parts.hostname else ""
 
 
-def _decode_href(href: str) -> str:
-    """The site URL an href stands for, when it can be read without a request.
-    "" means it must be followed (a Brave cloak) or cannot be recovered at all."""
-    href = (href or "").strip()
-    if href.startswith("//"):                       # protocol-relative
-        href = "https:" + href
+def _tavily_search(query: str) -> list[dict] | str:
+    """The raw Tavily results, or a __SEARCH_FAILED__ string with the reason."""
+    key = _tavily_key()
+    if not key:
+        log.warning("Web search skipped: TAVILY_API_KEY is not set.")
+        return "__SEARCH_FAILED__ TAVILY_API_KEY is not set."
+    body = json.dumps({
+        "query": query,
+        "max_results": WEB_RESULTS,
+        "search_depth": "basic",
+        "topic": "general",
+        "include_answer": False,
+        "include_raw_content": False,
+        "include_images": False,
+    }).encode()
+    request = urllib.request.Request(_TAVILY_URL, data=body, method="POST", headers={
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {key}",
+    })
     try:
-        uddg = parse_qs(urlsplit(href).query).get("uddg")
-    except ValueError:
-        uddg = None
-    if uddg:                                        # DuckDuckGo redirect wrapper
-        return _site_url(uddg[0].strip())
-    return _site_url(href)
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):    # report the 3xx, don't follow it
-        return None
-
-
-# No cookie processor: nothing from the search engine is kept between requests.
-_redirect_opener = urllib.request.build_opener(_NoRedirect)
-# One pool for every turn's cloaked links, so threads are reused and capped.
-_resolve_pool = ThreadPoolExecutor(max_workers=WEB_PREFETCH_WORKERS * WEB_RESULTS,
-                                   thread_name_prefix="web-resolve")
-
-
-def _follow_cloak(href: str) -> str:
-    """Ask Brave once where a cloaked link points; "" unless it answers with a
-    redirect to an absolute URL off its own host."""
-    request = urllib.request.Request(f"https://{_BRAVE_HOST}{href}",
-                                     headers={"User-Agent": "Mozilla/5.0"})
-    try:
-        with _redirect_opener.open(request, timeout=WEB_RESOLVE_TIMEOUT):
-            return ""                               # 200: a page, not a redirect
+        with urllib.request.urlopen(request, timeout=WEB_SEARCH_TIMEOUT) as resp:
+            results = json.load(resp).get("results") or []
     except urllib.error.HTTPError as exc:
-        location = exc.headers.get("Location", "") if 300 <= exc.code < 400 else ""
+        detail = exc.read(300).decode("utf-8", "replace").strip()
         exc.close()
-    except Exception:                               # timeout, refused, TLS, …
-        return ""
-    url = _site_url(location.strip())
-    return url if url and urlsplit(url).hostname != _BRAVE_HOST else ""
-
-
-def _resolve_hrefs(hrefs: list[str]) -> list[str]:
-    """The site URL for each href, "" where none could be found. Cloaked links are
-    followed in parallel, each within WEB_RESOLVE_TIMEOUT."""
-    urls = [_decode_href(h) for h in hrefs]
-    futures = {_resolve_pool.submit(_follow_cloak, h.strip()): i
-               for i, h in enumerate(hrefs)
-               if not urls[i] and _BRAVE_CLOAK_RE.match(h.strip())}
-    done, not_done = wait(futures, timeout=WEB_RESOLVE_TIMEOUT + 0.5)
-    for future in not_done:
-        future.cancel()                             # not started yet: skip it
-    for future in done:
-        urls[futures[future]] = future.result()
-    return urls
-
-
-def _ddgs_search(query: str) -> list[dict] | str:
-    """The raw ddgs results, or a __SEARCH_FAILED__ string. No link is followed
-    here, so a search the turn ends up discarding costs no extra requests."""
-    try:
-        from ddgs import DDGS
-        return list(DDGS().text(query, max_results=WEB_RESULTS) or [])
-    except Exception as exc:                       # offline, rate-limited, blocked
-        return f"__SEARCH_FAILED__ {exc}"
+        reason = {401: "invalid TAVILY_API_KEY", 429: "rate limited",
+                  432: "plan's credit limit reached",
+                  433: "pay-as-you-go limit reached"}.get(exc.code, "request failed")
+        log.warning("Tavily search failed: HTTP %s %s — %s", exc.code, reason, detail)
+        return f"__SEARCH_FAILED__ Tavily HTTP {exc.code}: {reason}"
+    except Exception as exc:                        # timeout, DNS, TLS, bad JSON
+        log.warning("Tavily search failed: %r", exc)
+        return f"__SEARCH_FAILED__ Tavily unreachable: {exc}"
+    log.info("Tavily search returned %d results for %r", len(results), query)
+    return results
 
 
 def _format_results(results: list[dict] | str) -> str:
@@ -243,24 +226,24 @@ def _format_results(results: list[dict] | str) -> str:
     agent_2 can name the ones it used (SOURCES_USED)."""
     if isinstance(results, str):
         return results
-    urls = _resolve_hrefs([r.get("href") or "" for r in results])
     blocks, seen = [], set()
-    for r, url in zip(results, urls):
+    for r in results:
+        url = _site_url((r.get("url") or "").strip())
         key = normalise_url(url) if url else ""
         if not key or key in seen:
             continue
         seen.add(key)
         title = (r.get("title") or "").strip()[:120]
         blocks.append(f"[web result {len(blocks) + 1}: {title}]\n{url}\n"
-                      f"{(r.get('body') or '').strip()}")
+                      f"{(r.get('content') or '').strip()}")
     if not blocks:
         return "__SEARCH_FAILED__ No results found."
     return "\n\n".join(blocks)
 
 
 def web_search(query: str) -> str:
-    """Search the web with ddgs (no API key, no account) and format the results."""
-    return _format_results(_ddgs_search(query))
+    """Search the web with Tavily and format the results."""
+    return _format_results(_tavily_search(query))
 
 
 # ── Web search prefetch ──────────────────────────────────────
@@ -284,13 +267,12 @@ def start_web_prefetch(query: str) -> str:
         for stale in [k for k, (_, t) in _prefetched.items()
                       if now - t > 4 * WEB_PREFETCH_TIMEOUT]:
             del _prefetched[stale]
-        _prefetched[key] = (_prefetch_pool.submit(_ddgs_search, query), now)
+        _prefetched[key] = (_prefetch_pool.submit(_tavily_search, query), now)
     return key
 
 
 def collect_web_prefetch(key: str, query: str) -> str:
-    """The prefetched result for `key`, waiting up to WEB_PREFETCH_TIMEOUT, with
-    its cloaked links followed now that the turn needs it.
+    """The prefetched result for `key`, waiting up to WEB_PREFETCH_TIMEOUT.
 
     No prefetch under that key (not started, or already swept) → search now.
     """

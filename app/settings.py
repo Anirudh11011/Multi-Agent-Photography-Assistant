@@ -42,16 +42,15 @@ RELEVANCE_FLOOR = 0.72
 MAX_CONTEXT_CHARS = 12000   # budget for attached-file context
 MAX_ATTACHED_CHUNKS = 12
 RECENT_CHAT_LIMIT = 12
-WEB_RESULTS = 5             # DuckDuckGo hits pulled on the final fallback
+WEB_RESULTS = 5             # Tavily results pulled on the final fallback
 # The web search is started in the background as soon as triage has a standalone
 # question (settings / question turns only). The web rung waits at most this long
 # for it; anything slower is treated as a failed search.
 WEB_PREFETCH_TIMEOUT = 15   # seconds
 WEB_PREFETCH_WORKERS = 8    # searches in flight at once, across all sessions
-# Some engines (Brave) give a redirect path instead of the site URL. Each one is
-# followed once, in parallel, only when the web rung is actually reached; a result
-# whose URL is still unknown after this many seconds is dropped.
-WEB_RESOLVE_TIMEOUT = 3     # seconds, per redirect
+# HTTP timeout of one Tavily request. Kept under WEB_PREFETCH_TIMEOUT so a slow
+# request ends with its own error rather than the generic prefetch timeout.
+WEB_SEARCH_TIMEOUT = 12     # seconds
 # Short-term memory: the most recent whole turns that fit this token budget are
 # shown to triage and the answer writer (see sessions.format_history).
 HISTORY_MAX_TOKENS = 1500
